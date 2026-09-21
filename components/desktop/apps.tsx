@@ -18,6 +18,7 @@ import type {
   EditorDoc,
   ExplorerView,
   FileEntry,
+  ImageView,
   PlanState,
   TaskEntry,
   TerminalEntry,
@@ -648,6 +649,116 @@ function Loading({ label }: { label: string }) {
       <Icon name="Loading" className="size-3.5 animate-spin" aria-hidden />
       {label}
     </p>
+  );
+}
+
+// ── Image viewer ───────────────────────────────────────────────────────────
+
+export interface LoadedImage {
+  dataUrl: string | null;
+  mimeType: string | null;
+  sizeBytes: number | null;
+  errorCode: "not-image" | "too-large" | null;
+  error: string | null;
+}
+
+export function ImageViewerApp({
+  images,
+  loadImage,
+}: {
+  images: readonly ImageView[];
+  loadImage: (path: string) => Promise<LoadedImage>;
+}) {
+  const s = useStrings();
+  const { current, index, step } = useFollowLatest(images);
+  const [zoom, setZoom] = useState(1);
+  const [loaded, setLoaded] = useState<LoadedImage | null>(null);
+  const [imageFailed, setImageFailed] = useState(false);
+
+  useEffect(() => {
+    setZoom(1);
+    setLoaded(null);
+    setImageFailed(false);
+    if (current === null || current.path === null || current.source !== null || current.running || current.failed || current.error !== null) return;
+    let cancelled = false;
+    void loadImage(current.path).then((image) => {
+      if (!cancelled) setLoaded(image);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [current?.key, current?.path, current?.source, current?.running, current?.failed, current?.error, loadImage]);
+
+  if (current === null) {
+    return <EmptyApp icon="Image">{s.imageViewer.empty}</EmptyApp>;
+  }
+
+  const kind = current.kind === "generation" ? s.imageViewer.generated : s.imageViewer.viewed;
+  const label = current.path ?? current.prompt ?? s.imageViewer.noPath;
+  const source = current.error === null ? current.source ?? loaded?.dataUrl ?? null : null;
+  const loading = current.running || (current.path !== null && loaded === null && !current.failed && current.error === null && source === null);
+  const errorMessage =
+    current.error ??
+    (loaded?.errorCode === "not-image"
+      ? s.imageViewer.notImage
+      : loaded?.errorCode === "too-large"
+        ? s.imageViewer.tooLarge
+        : loaded?.error === null || loaded?.error === undefined
+          ? s.imageViewer.previewUnavailable
+          : s.imageViewer.openFailed(loaded.error));
+  const canZoomOut = zoom > 0.5;
+  const canZoomIn = zoom < 3;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col text-xs">
+      <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1.5">
+        <ToolbarButton label={s.imageViewer.previousImage} icon="ChevronLeft" disabled={index <= 0} onClick={() => step(-1)} />
+        <ToolbarButton label={s.imageViewer.nextImage} icon="ChevronRight" disabled={index >= images.length - 1} onClick={() => step(1)} />
+        <div className="mx-1 flex min-w-0 flex-1 items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1">
+          <Icon name="Image" className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="truncate font-mono text-[11px]" title={label}>{label}</span>
+        </div>
+        <ToolbarButton label={s.imageViewer.zoomOut} icon="ZoomOut" disabled={!canZoomOut} onClick={() => setZoom((value) => Math.max(0.5, value - 0.25))} />
+        <button
+          type="button"
+          aria-label={s.imageViewer.resetZoom}
+          title={s.imageViewer.resetZoom}
+          onClick={() => setZoom(1)}
+          className="h-6 min-w-10 rounded-md px-1.5 text-[11px] tabular-nums text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {s.imageViewer.zoom(Math.round(zoom * 100))}
+        </button>
+        <ToolbarButton label={s.imageViewer.zoomIn} icon="ZoomIn" disabled={!canZoomIn} onClick={() => setZoom((value) => Math.min(3, value + 0.25))} />
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto bg-muted/30 p-3">
+        {loading ? (
+          <div className="flex h-full items-center justify-center">
+            <Loading label={s.imageViewer.opening} />
+          </div>
+        ) : source !== null && !imageFailed ? (
+          <div className="flex min-h-full min-w-full items-center justify-center">
+            <img
+              src={source}
+              alt={s.imageViewer.imageAlt(kind, label)}
+              loading="lazy"
+              decoding="async"
+              onError={() => setImageFailed(true)}
+              className={cn("block object-contain transition-transform duration-150", zoom === 1 ? "max-h-full max-w-full" : "max-h-none max-w-none")}
+              style={{ transform: `scale(${zoom})`, transformOrigin: "center" }}
+            />
+          </div>
+        ) : (
+          <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-muted-foreground">
+            <Icon name={current.path === null ? "Image" : "ImageOff"} className="size-9 opacity-45" aria-hidden />
+            <p className="max-w-sm">{current.path === null && current.error === null ? s.imageViewer.noPath : errorMessage}</p>
+            <p className="max-w-full break-all font-mono text-[11px]">{label}</p>
+          </div>
+        )}
+      </div>
+      <p className="shrink-0 truncate border-t border-border bg-muted/40 px-2.5 py-1 text-[11px] text-muted-foreground" title={label}>
+        {kind} · {label}{current.prompt === null ? "" : ` · ${s.imageViewer.prompt}: ${current.prompt}`}
+      </p>
+    </div>
   );
 }
 

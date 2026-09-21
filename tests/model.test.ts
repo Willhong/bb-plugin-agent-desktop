@@ -172,6 +172,37 @@ describe("deriveDesktop", () => {
     const steps = replaySteps(events);
     expect(steps).toHaveLength(events.length - 2); // minus the delta and turn-start
   });
+
+  it("routes viewed and generated images to the image viewer", () => {
+    const imageEvents = feed([
+      raw("item/started", {
+        item: { type: "imageView", id: "v1", path: "/repo/design.png", status: "pending" },
+      }),
+      raw("item/completed", {
+        item: { type: "imageView", id: "v1", path: "/repo/design.png", status: "completed" },
+      }),
+      raw("item/completed", {
+        item: {
+          type: "imageGeneration",
+          id: "g1",
+          path: "/repo/generated.png",
+          prompt: "A blue circle",
+          result: "data:image/png;base64,AA==",
+          status: "completed",
+        },
+      }),
+    ]);
+    const state = deriveDesktop(imageEvents, Number.POSITIVE_INFINITY);
+
+    expect(state.imageViewer).toMatchObject([
+      { kind: "view", path: "/repo/design.png", running: false },
+      { kind: "generation", path: "/repo/generated.png", prompt: "A blue circle", running: false },
+    ]);
+    expect(state.imageViewer[1]?.source).toBe("data:image/png;base64,AA==");
+    expect(state.tools).toHaveLength(0);
+    expect(state.counts.imageViewer).toBe(2);
+    expect(state.focus).toBe("imageViewer");
+  });
 });
 
 describe("locale", () => {

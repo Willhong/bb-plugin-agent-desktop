@@ -47,6 +47,8 @@ export const deskItemSchema = z.object({
   label: z.string().nullable(),
   /** Message / reasoning / plan text, tool result, or fetched page text. */
   text: z.string().nullable(),
+  /** Provider error text, when an item failed. */
+  error: z.string().nullable(),
   command: z.string().nullable(),
   cwd: z.string().nullable(),
   output: z.string().nullable(),
@@ -186,6 +188,7 @@ function toDeskItem(raw: unknown, phase: "started" | "completed", s: FeedStrings
     title: str(presentation?.title),
     label: str(phase === "started" ? labels?.pending : labels?.completed),
     text: null,
+    error: clip(str(raw.error), MAX_TEXT, s),
     command: null,
     cwd: null,
     output: null,
@@ -276,6 +279,7 @@ function toDeskItem(raw: unknown, phase: "started" | "completed", s: FeedStrings
       break;
     case "imageGeneration":
       item.query = str(raw.prompt);
+      item.text = clip(str(raw.result), MAX_TEXT, s);
       break;
     default:
       if (item.type === "other") item.tool = rawType;
@@ -378,4 +382,3 @@ export function coalesceDeltas(events: DeskEvent[]): DeskEvent[] {
   }
   return merged;
 }
-

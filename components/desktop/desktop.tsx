@@ -20,11 +20,13 @@ import {
   BrowserApp,
   EditorApp,
   ExplorerApp,
+  ImageViewerApp,
   MessengerApp,
   TasksApp,
   TerminalApp,
   ToolsApp,
   type LoadedFile,
+  type LoadedImage,
   type OutboxEntry,
 } from "./apps";
 import {
@@ -464,6 +466,35 @@ export function Desktop({
     [rpc, threadId],
   );
 
+  const imageCache = useRef(new Map<string, Promise<LoadedImage>>());
+  useEffect(() => imageCache.current.clear(), [threadId]);
+  const loadImage = useCallback(
+    (path: string) => {
+      let pending = imageCache.current.get(path);
+      if (pending === undefined) {
+        pending = rpc.call("read_image", { path, threadId }).then<LoadedImage, LoadedImage>(
+          (image) => ({
+            dataUrl: image.dataUrl,
+            mimeType: image.mimeType,
+            sizeBytes: image.sizeBytes,
+            errorCode: image.errorCode,
+            error: image.error,
+          }),
+          (cause: unknown) => ({
+            dataUrl: null,
+            mimeType: null,
+            sizeBytes: null,
+            errorCode: null,
+            error: cause instanceof Error ? cause.message : String(cause),
+          }),
+        );
+        imageCache.current.set(path, pending);
+      }
+      return pending;
+    },
+    [rpc, threadId],
+  );
+
   const openFile = (path: string) => {
     setUserDocs((previous) => [
       ...previous.filter((doc) => doc.path !== path),
@@ -514,6 +545,7 @@ export function Desktop({
     if (desktop.explorer.some((view) => view.running)) busy.add("explorer");
     if (desktop.terminal.some((entry) => entry.running)) busy.add("terminal");
     if (desktop.editor.some((doc) => doc.running)) busy.add("editor");
+    if (desktop.imageViewer.some((image) => image.running)) busy.add("imageViewer");
     if (desktop.browser.some((page) => page.running)) busy.add("browser");
     if (desktop.tasks.some((task) => task.status === "pending")) busy.add("tasks");
     if (desktop.tools.some((tool) => tool.status === "pending")) busy.add("tools");
@@ -539,6 +571,8 @@ export function Desktop({
         return <TerminalApp entries={desktop.terminal} />;
       case "editor":
         return <EditorApp docs={editorDocs} loadFile={loadFile} />;
+      case "imageViewer":
+        return <ImageViewerApp images={desktop.imageViewer} loadImage={loadImage} />;
       case "browser":
         return <BrowserApp pages={desktop.browser} />;
       case "tasks":
@@ -551,6 +585,7 @@ export function Desktop({
   const subtitles: Partial<Record<AppId, string | null>> = {
     explorer: desktop.explorer[desktop.explorer.length - 1]?.location ?? null,
     editor: editorDocs[editorDocs.length - 1]?.path.split("/").pop() ?? null,
+    imageViewer: desktop.imageViewer[desktop.imageViewer.length - 1]?.path?.split("/").pop() ?? null,
     browser: desktop.browser[desktop.browser.length - 1]?.address ?? null,
   };
 

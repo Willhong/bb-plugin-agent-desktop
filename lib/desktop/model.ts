@@ -8,6 +8,7 @@ export const APP_IDS = [
   "explorer",
   "terminal",
   "editor",
+  "imageViewer",
   "browser",
   "tasks",
   "tools",
@@ -21,6 +22,7 @@ export const APP_ICONS: Readonly<Record<AppId, string>> = {
   explorer: "FolderOpen",
   terminal: "Terminal",
   editor: "Code",
+  imageViewer: "Image",
   browser: "Globe",
   tasks: "ListTodo",
   tools: "Toolbox",
@@ -89,6 +91,19 @@ export interface EditorDoc {
   running: boolean;
 }
 
+export interface ImageView {
+  key: string;
+  seq: number;
+  path: string | null;
+  prompt: string | null;
+  kind: "view" | "generation";
+  /** A retained data URL or remote URL, when the provider included one. */
+  source: string | null;
+  error: string | null;
+  running: boolean;
+  failed: boolean;
+}
+
 export interface BrowserPage {
   key: string;
   seq: number;
@@ -132,6 +147,7 @@ export interface DesktopState {
   explorer: ExplorerView[];
   terminal: TerminalEntry[];
   editor: EditorDoc[];
+  imageViewer: ImageView[];
   browser: BrowserPage[];
   plan: PlanState | null;
   tasks: TaskEntry[];
@@ -476,6 +492,8 @@ function appForItem(item: DeskItem): AppId {
     case "read":
     case "change":
       return "editor";
+    case "image":
+      return "imageViewer";
     case "search":
       return "explorer";
     case "webSearch":
@@ -490,12 +508,19 @@ function appForItem(item: DeskItem): AppId {
   }
 }
 
+function imageSource(value: string | null): string | null {
+  if (value === null) return null;
+  const source = value.trim();
+  return /^data:image\//i.test(source) || /^https?:\/\//i.test(source) ? source : null;
+}
+
 function emptyCounts(): Record<AppId, number> {
   return {
     messenger: 0,
     explorer: 0,
     terminal: 0,
     editor: 0,
+    imageViewer: 0,
     browser: 0,
     tasks: 0,
     tools: 0,
@@ -508,6 +533,7 @@ export function deriveDesktop(events: readonly DeskEvent[], cursor: number): Des
     explorer: [],
     terminal: [],
     editor: [],
+    imageViewer: [],
     browser: [],
     plan: null,
     tasks: [],
@@ -702,6 +728,19 @@ function place(state: DesktopState, live: LiveItem): void {
           running,
         });
       }
+      return;
+    case "image":
+      state.imageViewer.push({
+        key: item.id,
+        seq,
+        path: item.path,
+        prompt: item.query,
+        kind: item.query === null ? "view" : "generation",
+        source: imageSource(item.text),
+        error: item.error,
+        running,
+        failed,
+      });
       return;
     case "search":
       state.explorer.push({

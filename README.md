@@ -12,6 +12,7 @@ dragged, resized, minimized, maximized and used.
 | runs `ls`, `find`, `tree`, `grep`, `rg`, search | Explorer                   |
 | runs any other command                          | Terminal                   |
 | reads a file, `cat`s one, edits or creates one  | Editor, with diff          |
+| views or generates an image                    | Image Viewer               |
 | searches or fetches the web, `curl`s a URL      | Browser                    |
 | plans, delegates to sub-agents, background jobs | Task manager               |
 | calls any other tool (MCP, skills, …)           | Toolbox                    |
@@ -57,6 +58,9 @@ The terminal logs every command, including the ones the explorer visualizes.
   is mid-turn BB queues it, and the bubble says so until the agent takes it.
 - **Explorer**: double-click a file, or a file in search results, to open it in
   the editor. Back/forward and the recents list walk earlier listings.
+- **Image Viewer**: image-view and image-generation events open the image in a
+  dedicated window. Browse earlier images and adjust the preview from 50% to
+  300%; previews are limited to image files up to 8 MiB.
 - Windows: drag the title bar, resize from any edge or bottom corner,
   double-click the title bar to maximize, use the dock to restore.
 
@@ -106,6 +110,8 @@ Colors come from host theme tokens, so the desktop follows the active BB palette
 - A plain `ls` prints names only, so folder vs file is guessed from the name.
 - The editor shows a read file's **current** content, not what it was at read time.
 - Recorded edits carry no line positions, so diffs are shown without line numbers.
+- Image previews are limited to files up to 8 MiB; images without a recorded path
+  can only be shown when the provider retained a usable image URL.
 
 ## Develop
 

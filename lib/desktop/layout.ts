@@ -65,6 +65,7 @@ export function defaultRect(app: AppId, stage: StageSize): WindowRect {
     explorer: { x: L, y: EDGE, w: W * 0.64, h: H * 0.58 },
     terminal: { x: L + W * 0.3, y: EDGE + H * 0.44, w: W * 0.7, h: H * 0.54 },
     editor: { x: L + W * 0.14, y: 44, w: W * 0.8, h: H * 0.78 },
+    imageViewer: { x: L + W * 0.08, y: 60, w: W * 0.82, h: H * 0.76 },
     browser: { x: L + W * 0.06, y: 72, w: W * 0.78, h: H * 0.72 },
     tasks: { x: L + W * 0.56, y: 28, w: W * 0.42, h: H * 0.52 },
     tools: { x: L + W * 0.2, y: 96, w: W * 0.62, h: H * 0.62 },

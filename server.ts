@@ -55,6 +55,8 @@ const PAGE_LIMIT = 100;
 const MAX_PAGES_PER_CALL = 10;
 
 const MAX_FILE_BYTES = 200_000;
+/** Base64 travels through RPC, so keep image previews bounded. */
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
 /** A window rect as fractions of the desktop, so one layout fits any size. */
 const fractionRectSchema = z.object({
@@ -139,6 +141,23 @@ export const rpcContract = defineRpcContract({
       error: z.string().nullable(),
     }),
   },
+  read_image: {
+    input: z
+      .object({
+        path: z.string().min(1).max(4_096),
+        /** Resolves a relative path against this thread's workspace. */
+        threadId: z.string().min(1).nullable(),
+      })
+      .strict(),
+    output: z.object({
+      path: z.string(),
+      dataUrl: z.string().nullable(),
+      mimeType: z.string().nullable(),
+      sizeBytes: z.number().nullable(),
+      errorCode: z.enum(["not-image", "too-large"]).nullable(),
+      error: z.string().nullable(),
+    }),
+  },
 });
 
 function describe(cause: unknown): string {
@@ -195,6 +214,14 @@ export default async function plugin(bb: BbPluginApi) {
     const root = isObject(environment) ? str(environment.path) : null;
     workspaceRoots.set(threadId, root);
     return root;
+  }
+
+  async function resolveWorkspacePath(requested: string, threadId: string | null): Promise<string> {
+    if (requested.startsWith("/") || threadId === null) return requested;
+    const root = await workspaceRoot(threadId);
+    return root === null
+      ? requested
+      : `${root.replace(/\/$/, "")}/${requested.replace(/^\.\//, "")}`;
   }
 
   bb.rpc.register(rpcContract, {
@@ -289,10 +316,7 @@ export default async function plugin(bb: BbPluginApi) {
     read_file: async ({ path: requested, threadId }) => {
       let path = requested;
       try {
-        if (!requested.startsWith("/") && threadId !== null) {
-          const root = await workspaceRoot(threadId);
-          if (root !== null) path = `${root.replace(/\/$/, "")}/${requested.replace(/^\.\//, "")}`;
-        }
+        path = await resolveWorkspacePath(requested, threadId);
         const file = await bb.sdk.files.read({ path });
         if (file.contentEncoding !== "utf8") {
           return { path, content: null, truncated: false, errorCode: "not-text" as const, error: null };
@@ -307,6 +331,35 @@ export default async function plugin(bb: BbPluginApi) {
         };
       } catch (cause) {
         return { path, content: null, truncated: false, errorCode: null, error: describe(cause) };
+      }
+    },
+
+    read_image: async ({ path: requested, threadId }) => {
+      let path = requested;
+      try {
+        path = await resolveWorkspacePath(requested, threadId);
+        const file = await bb.sdk.files.read({ path });
+        const mimeType = file.mimeType ?? null;
+        if (mimeType === null || !mimeType.startsWith("image/")) {
+          return { path, dataUrl: null, mimeType, sizeBytes: file.sizeBytes, errorCode: "not-image" as const, error: null };
+        }
+        if (file.sizeBytes > MAX_IMAGE_BYTES) {
+          return { path, dataUrl: null, mimeType, sizeBytes: file.sizeBytes, errorCode: "too-large" as const, error: null };
+        }
+        const base64 =
+          file.contentEncoding === "base64"
+            ? file.content
+            : Buffer.from(file.content, "utf8").toString("base64");
+        return {
+          path,
+          dataUrl: `data:${mimeType};base64,${base64}`,
+          mimeType,
+          sizeBytes: file.sizeBytes,
+          errorCode: null,
+          error: null,
+        };
+      } catch (cause) {
+        return { path, dataUrl: null, mimeType: null, sizeBytes: null, errorCode: null, error: describe(cause) };
       }
     },
   });
