@@ -1,18 +1,23 @@
 # Agent Desktop
 
+**English** · [한국어](./README.ko.md)
+
 Shows a BB thread as a simulated OS instead of a chat log. Each kind of event
 opens the window a person would have used for it, and every window can be
 dragged, resized, minimized, maximized and used.
 
-| The agent…                                      | Window                     |
-| ----------------------------------------------- | -------------------------- |
-| sends a message, you send a message, it thinks  | 메신저 (Messenger)         |
-| runs `ls`, `find`, `tree`, `grep`, `rg`, search | 탐색기 (Explorer)          |
-| runs any other command                          | 터미널 (Terminal)          |
-| reads a file, `cat`s one, edits or creates one  | 편집기 (Editor, with diff) |
-| searches or fetches the web, `curl`s a URL      | 브라우저 (Browser)         |
-| plans, delegates to sub-agents, background jobs | 작업 관리자 (Task manager) |
-| calls any other tool (MCP, skills, …)           | 도구 상자 (Toolbox)        |
+The interface itself is in Korean; the in-app labels are given in parentheses
+below.
+
+| The agent…                                      | Window                        |
+| ----------------------------------------------- | ----------------------------- |
+| sends a message, you send a message, it thinks  | Messenger (메신저)            |
+| runs `ls`, `find`, `tree`, `grep`, `rg`, search | Explorer (탐색기)             |
+| runs any other command                          | Terminal (터미널)             |
+| reads a file, `cat`s one, edits or creates one  | Editor, with diff (편집기)    |
+| searches or fetches the web, `curl`s a URL      | Browser (브라우저)            |
+| plans, delegates to sub-agents, background jobs | Task manager (작업 관리자)    |
+| calls any other tool (MCP, skills, …)           | Toolbox (도구 상자)           |
 
 The terminal logs every command, including the ones the explorer visualizes.
 
@@ -20,13 +25,14 @@ The terminal logs every command, including the ones the explorer visualizes.
 
 - **Sidebar → Agent Desktop** — the full-page desktop at
   `/plugins/agent-desktop/desktop/<threadId>`. Without a thread it shows the
-  login screen: pick a BB project on the left (or "모든 프로젝트"), then open one
-  of its sessions or start a new chat in it. The last project is remembered.
-  `/desktop/new` is the same screen with the new-chat prompt focused; the menu
-  bar's **새 채팅** button goes there.
+  login screen: pick a BB project on the left (or "All projects" / 모든 프로젝트),
+  then open one of its sessions or start a new chat in it. The last project is
+  remembered. `/desktop/new` is the same screen with the new-chat prompt
+  focused; the menu bar's **New chat** (새 채팅) button goes there.
 - **Thread header → laptop button** — opens the current thread as a desktop.
 - **Thread side panel → Agent Desktop**, or the palette command
-  _Agent Desktop: 이 스레드를 데스크톱 패널로 열기_ — the same desktop beside the chat.
+  _Agent Desktop: 이 스레드를 데스크톱 패널로 열기_ ("open this thread as a desktop
+  panel") — the same desktop beside the chat.
 
 ## Using it
 
@@ -40,8 +46,9 @@ The terminal logs every command, including the ones the explorer visualizes.
   across clients and scales to each one's size; the full page and the narrow
   side panel keep separate layouts. Windows the agent merely opened at their
   default spot are not recorded — only your own placements are.
-- **창 정렬** (grid button in the menu bar) tiles the windows on screen the way
-  a freshly loaded session is arranged, and that arrangement is remembered too.
+- **Tile windows** (창 정렬, the grid button in the menu bar) arranges the windows
+  on screen the way a freshly loaded session is arranged, and that arrangement
+  is remembered too.
 - **Live**: while the thread runs, the window for the agent's latest action opens
   and comes forward with a ring pulse. The eye button in the menu bar turns that
   off; the dock icon still bounces.
@@ -52,7 +59,7 @@ The terminal logs every command, including the ones the explorer visualizes.
   The message shows at once and the feed refreshes immediately; when the agent
   is mid-turn BB queues it, and the bubble says so until the agent takes it.
 - **Explorer**: double-click a file, or a file in search results, to open it in
-  the editor. Back/forward and the "최근" list walk earlier listings.
+  the editor. Back/forward and the recents list (최근) walk earlier listings.
 - Windows: drag the title bar, resize from any edge or bottom corner,
   double-click the title bar to maximize, use the dock to restore.
 
@@ -87,4 +94,4 @@ bb plugin build
 bb plugin install . --yes     # or: bb plugin dev
 ```
 
-`@get-bb/plugin-sdk` 0.4.98 is not on npm yet, so it is vendored under `vendor/`.
+`@get-bb/plugin-sdk` 0.4.98 is not on npm, so it is vendored under `vendor/`.
