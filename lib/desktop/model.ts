@@ -15,19 +15,15 @@ export const APP_IDS = [
 
 export type AppId = (typeof APP_IDS)[number];
 
-export interface AppMeta {
-  title: string;
-  icon: string;
-}
-
-export const APP_META: Readonly<Record<AppId, AppMeta>> = {
-  messenger: { title: "메신저", icon: "MessageSquare" },
-  explorer: { title: "탐색기", icon: "FolderOpen" },
-  terminal: { title: "터미널", icon: "Terminal" },
-  editor: { title: "편집기", icon: "Code" },
-  browser: { title: "브라우저", icon: "Globe" },
-  tasks: { title: "작업 관리자", icon: "ListTodo" },
-  tools: { title: "도구 상자", icon: "Toolbox" },
+/** Window titles are language-dependent and live in lib/desktop/i18n. */
+export const APP_ICONS: Readonly<Record<AppId, string>> = {
+  messenger: "MessageSquare",
+  explorer: "FolderOpen",
+  terminal: "Terminal",
+  editor: "Code",
+  browser: "Globe",
+  tasks: "ListTodo",
+  tools: "Toolbox",
 };
 
 export interface ChatEntry {
@@ -108,7 +104,8 @@ export interface TaskEntry {
   key: string;
   seq: number;
   kind: "agent" | "background";
-  title: string;
+  /** Null when the item carried no name; the view supplies one. */
+  title: string | null;
   detail: string | null;
   status: DeskItem["status"];
 }
@@ -122,7 +119,8 @@ export interface PlanState {
 export interface ToolEntry {
   key: string;
   seq: number;
-  name: string;
+  /** Null when the item carried no name; the view supplies one. */
+  name: string | null;
   server: string | null;
   args: string | null;
   result: string | null;
@@ -757,7 +755,7 @@ function place(state: DesktopState, live: LiveItem): void {
         key: item.id,
         seq,
         kind: item.type === "delegation" ? "agent" : "background",
-        title: item.title ?? item.label ?? "작업",
+        title: item.title ?? item.label,
         detail: item.text,
         status: running ? "pending" : item.status,
       });
@@ -766,7 +764,7 @@ function place(state: DesktopState, live: LiveItem): void {
       state.tools.push({
         key: item.id,
         seq,
-        name: item.tool ?? item.title ?? item.label ?? "도구",
+        name: item.tool ?? item.title ?? item.label,
         server: item.server,
         args: item.args ?? item.path ?? item.query,
         result: item.text,

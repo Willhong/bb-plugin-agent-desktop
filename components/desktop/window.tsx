@@ -11,6 +11,7 @@ import {
   type WindowRect,
 } from "@/lib/desktop/layout";
 import { cn } from "@/lib/utils";
+import { useStrings } from "@/hooks/useStrings";
 
 export interface WindowState extends WindowRect {
   open: boolean;
@@ -64,6 +65,7 @@ export function WindowFrame({
   onToggleMaximize: () => void;
   children: ReactNode;
 }) {
+  const s = useStrings();
   const start = useRef<GestureStart | null>(null);
 
   const begin = (gesture: Gesture) => (event: ReactPointerEvent<HTMLElement>) => {
@@ -154,10 +156,10 @@ export function WindowFrame({
           onPointerDown={(event) => event.stopPropagation()}
           onDoubleClick={(event) => event.stopPropagation()}
         >
-          <TrafficLight label={`${title} 닫기`} tone="bg-destructive" glyph="X" onClick={onClose} dim={!active} />
-          <TrafficLight label={`${title} 최소화`} tone="bg-warning" glyph="ChevronDown" onClick={onMinimize} dim={!active} />
+          <TrafficLight label={s.window.close(title)} tone="bg-destructive" glyph="X" onClick={onClose} dim={!active} />
+          <TrafficLight label={s.window.minimize(title)} tone="bg-warning" glyph="ChevronDown" onClick={onMinimize} dim={!active} />
           <TrafficLight
-            label={state.maximized ? `${title} 원래 크기로` : `${title} 최대화`}
+            label={state.maximized ? s.window.restore(title) : s.window.maximize(title)}
             tone="bg-success"
             glyph={state.maximized ? "Minimize2" : "Maximize2"}
             onClick={onToggleMaximize}
@@ -182,7 +184,7 @@ export function WindowFrame({
             <Icon
               name="Loading"
               className="size-3.5 animate-spin text-muted-foreground"
-              aria-label="실행 중"
+              aria-label={s.status.running}
             />
           ) : null}
         </div>

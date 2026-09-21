@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { coalesceDeltas, toDeskEvent, type DeskEvent, type RawEvent } from "../lib/desktop/feed";
+import { strings, type Locale } from "../lib/desktop/i18n";
 import {
   deriveDesktop,
   normalizePatch,
@@ -14,9 +15,12 @@ function raw(type: string, data: unknown): RawEvent {
   seq += 1;
   return { seq, createdAt: 1_700_000_000_000 + seq, type, data };
 }
-function feed(events: RawEvent[]): DeskEvent[] {
+function feed(events: RawEvent[], locale: Locale = "en"): DeskEvent[] {
+  const s = strings(locale).feed;
   return coalesceDeltas(
-    events.map(toDeskEvent).filter((event): event is DeskEvent => event !== null),
+    events
+      .map((event) => toDeskEvent(event, s))
+      .filter((event): event is DeskEvent => event !== null),
   );
 }
 
@@ -167,5 +171,35 @@ describe("deriveDesktop", () => {
     expect(events.filter((event) => event.kind === "delta")).toHaveLength(1);
     const steps = replaySteps(events);
     expect(steps).toHaveLength(events.length - 2); // minus the delta and turn-start
+  });
+});
+
+describe("locale", () => {
+  it("writes the flattener's own text in the caller's language", () => {
+    const prompt = (locale: Locale) =>
+      feed(
+        [
+          raw("client/turn/requested", {
+            initiator: "user",
+            input: [{ type: "text", text: "see this" }, { type: "image" }],
+          }),
+        ],
+        locale,
+      )[0].text;
+
+    expect(prompt("en")).toBe("see this\n[image]");
+    expect(prompt("ko")).toBe("see this\n[이미지]");
+  });
+
+  it("says how much it elided in the caller's language", () => {
+    const long = "x".repeat(24_010);
+    const elided = (locale: Locale) =>
+      feed(
+        [raw("item/completed", { item: { type: "agentMessage", id: "m1", text: long } })],
+        locale,
+      )[0].item?.text;
+
+    expect(elided("en")?.endsWith("… (10 more characters)")).toBe(true);
+    expect(elided("ko")?.endsWith("… (10자 생략)")).toBe(true);
   });
 });

@@ -9,6 +9,8 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
+import { useLocale, useStrings } from "@/hooks/useStrings";
+import { INTL_TAG, type Strings } from "@/lib/desktop/i18n";
 import { normalizePatch } from "@/lib/desktop/model";
 import type {
   BrowserPage,
@@ -109,8 +111,8 @@ function ToolbarButton({
 
 // ── Messenger ───────────────────────────────────────────────────────────────
 
-function clock(at: number): string {
-  return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+function clock(at: number, intlTag: string): string {
+  return new Date(at).toLocaleTimeString(intlTag, { hour: "2-digit", minute: "2-digit" });
 }
 
 /** A message the user sent that the thread's feed has not echoed back yet. */
@@ -135,6 +137,7 @@ export function MessengerApp({
   canSend: boolean;
   onSend: (text: string) => Promise<void>;
 }) {
+  const s = useStrings();
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const last = chat[chat.length - 1];
@@ -170,7 +173,7 @@ export function MessengerApp({
           <p className="truncate text-xs font-medium">Agent</p>
           <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
             <span className={cn("size-1.5 rounded-full", running ? "bg-success" : "bg-muted-foreground/50")} />
-            {running ? "작업 중" : "대기 중"}
+            {running ? s.status.working : s.status.waiting}
           </p>
         </div>
       </div>
@@ -180,7 +183,7 @@ export function MessengerApp({
         className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-3"
       >
         {chat.length === 0 && outbox.length === 0 ? (
-          <EmptyApp icon="MessageSquare">아직 대화가 없습니다.</EmptyApp>
+          <EmptyApp icon="MessageSquare">{s.messenger.empty}</EmptyApp>
         ) : (
           groupThoughts(chat).map((block) =>
             Array.isArray(block) ? (
@@ -197,14 +200,14 @@ export function MessengerApp({
             </div>
             <span className="px-1 text-[10px] text-muted-foreground">
               {/* BB holds a message sent mid-turn until the agent can take it. */}
-              {running ? "전송됨 · 에이전트가 받을 차례를 기다리는 중" : "보내는 중…"}
+              {running ? s.messenger.queued : s.messenger.sending}
             </span>
           </div>
         ))}
         {waiting ? (
           <div
             role="status"
-            aria-label="에이전트가 작업 중입니다"
+            aria-label={s.messenger.agentWorking}
             className="flex w-fit items-center gap-1 rounded-2xl rounded-bl-sm bg-muted px-3 py-2.5 text-muted-foreground"
           >
             <span className="agent-desktop-dot" />
@@ -220,13 +223,13 @@ export function MessengerApp({
           onKeyDown={onKeyDown}
           rows={1}
           disabled={!canSend}
-          aria-label="메시지 입력"
-          placeholder={canSend ? "메시지 보내기 (Enter 전송 · Shift+Enter 줄바꿈)" : "스레드를 먼저 선택하세요"}
+          aria-label={s.messenger.inputLabel}
+          placeholder={canSend ? s.messenger.placeholder : s.messenger.placeholderNoThread}
           className="max-h-28 min-h-8 flex-1 resize-none rounded-2xl border border-input bg-background px-3 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
         />
         <button
           type="button"
-          aria-label="보내기"
+          aria-label={s.messenger.send}
           disabled={draft.trim() === "" || sending || !canSend}
           onClick={() => void submit()}
           className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
@@ -254,12 +257,17 @@ function groupThoughts(chat: readonly ChatEntry[]): (ChatEntry | ChatEntry[])[] 
 }
 
 function ThoughtPill({ thoughts }: { thoughts: readonly ChatEntry[] }) {
+  const s = useStrings();
   const streaming = thoughts[thoughts.length - 1].streaming;
   return (
     <details className="group w-fit max-w-[92%] text-xs text-muted-foreground">
       <summary className="flex cursor-pointer list-none items-center gap-1 rounded-full px-2 py-0.5 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
         <Icon name="Brain" className="size-3" aria-hidden />
-        {streaming ? "생각하는 중…" : thoughts.length > 1 ? `생각 ${thoughts.length}개` : "생각"}
+        {streaming
+          ? s.messenger.thinking
+          : thoughts.length > 1
+            ? s.messenger.thoughts(thoughts.length)
+            : s.messenger.thought}
         <Icon name="ChevronRight" className="size-3 transition-transform group-open:rotate-90" aria-hidden />
       </summary>
       <div className="mt-1 space-y-1.5 border-l-2 border-border pl-2 italic">
@@ -272,6 +280,8 @@ function ThoughtPill({ thoughts }: { thoughts: readonly ChatEntry[] }) {
 }
 
 function ChatBubble({ entry }: { entry: ChatEntry }) {
+  const s = useStrings();
+  const intlTag = INTL_TAG[useLocale()];
   if (entry.role === "system") {
     return (
       <p className="mx-auto w-fit max-w-[90%] whitespace-pre-wrap rounded-lg bg-muted/60 px-2.5 py-1 text-center text-[11px] text-muted-foreground">
@@ -294,8 +304,8 @@ function ChatBubble({ entry }: { entry: ChatEntry }) {
         {entry.streaming ? <span className="agent-desktop-caret ml-0.5 opacity-60" aria-hidden /> : null}
       </div>
       <span className="px-1 text-[10px] text-muted-foreground">
-        {entry.nested ? "하위 에이전트 · " : ""}
-        {clock(entry.at)}
+        {entry.nested ? s.messenger.subAgent : ""}
+        {clock(entry.at, intlTag)}
       </span>
     </div>
   );
@@ -310,13 +320,14 @@ export function ExplorerApp({
   views: readonly ExplorerView[];
   onOpenFile: (path: string) => void;
 }) {
+  const s = useStrings();
   const { current, index, pick, step } = useFollowLatest(views);
   const [layout, setLayout] = useState<"grid" | "list">("grid");
   const [selected, setSelected] = useState<string | null>(null);
   useEffect(() => setSelected(null), [current?.key]);
 
   if (current === null) {
-    return <EmptyApp icon="FolderOpen">에이전트가 파일을 탐색하면 여기에 표시됩니다.</EmptyApp>;
+    return <EmptyApp icon="FolderOpen">{s.explorer.empty}</EmptyApp>;
   }
   const matchCount = current.groups.reduce((sum, group) => sum + group.lines.length, 0);
   const selectedEntry = current.entries.find((entry) => entry.path === selected) ?? null;
@@ -324,22 +335,22 @@ export function ExplorerApp({
   return (
     <div className="@container flex h-full flex-col text-xs">
       <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1.5">
-        <ToolbarButton label="이전 탐색" icon="ChevronLeft" disabled={index <= 0} onClick={() => step(-1)} />
-        <ToolbarButton label="다음 탐색" icon="ChevronRight" disabled={index >= views.length - 1} onClick={() => step(1)} />
+        <ToolbarButton label={s.explorer.previousListing} icon="ChevronLeft" disabled={index <= 0} onClick={() => step(-1)} />
+        <ToolbarButton label={s.explorer.nextListing} icon="ChevronRight" disabled={index >= views.length - 1} onClick={() => step(1)} />
         <div className="mx-1 flex min-w-0 flex-1 items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1">
           <Icon name={current.mode === "search" ? "Search" : "Folder"} className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           <span className="truncate font-mono text-[11px]" title={current.location}>{current.location}</span>
         </div>
         {current.mode === "list" ? (
           <>
-            <ToolbarButton label="아이콘 보기" icon="GridView" pressed={layout === "grid"} onClick={() => setLayout("grid")} />
-            <ToolbarButton label="목록 보기" icon="ListView" pressed={layout === "list"} onClick={() => setLayout("list")} />
+            <ToolbarButton label={s.explorer.iconView} icon="GridView" pressed={layout === "grid"} onClick={() => setLayout("grid")} />
+            <ToolbarButton label={s.explorer.listView} icon="ListView" pressed={layout === "list"} onClick={() => setLayout("list")} />
           </>
         ) : null}
       </div>
       <div className="flex min-h-0 flex-1">
-        <nav aria-label="최근 탐색" className="hidden w-36 shrink-0 overflow-y-auto border-r border-border bg-muted/40 p-1.5 @[420px]:block">
-          <p className="px-1.5 pb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">최근</p>
+        <nav aria-label={s.explorer.recentListings} className="hidden w-36 shrink-0 overflow-y-auto border-r border-border bg-muted/40 p-1.5 @[420px]:block">
+          <p className="px-1.5 pb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{s.explorer.recent}</p>
           {[...views].reverse().map((view) => (
             <button
               key={view.key}
@@ -363,7 +374,7 @@ export function ExplorerApp({
           {current.running ? (
             <p role="status" className="flex items-center gap-1.5 p-3 text-muted-foreground">
               <Icon name="Loading" className="size-3.5 animate-spin" aria-hidden />
-              {current.mode === "search" ? "검색 중…" : "불러오는 중…"}
+              {current.mode === "search" ? s.explorer.searching : s.status.loadingEllipsis}
             </p>
           ) : null}
           {current.entries.length > 0 ? (
@@ -374,7 +385,7 @@ export function ExplorerApp({
               <button
                 type="button"
                 onDoubleClick={() => onOpenFile(group.path)}
-                title="두 번 눌러 편집기에서 열기"
+                title={s.explorer.openInEditor}
                 className="flex w-full items-center gap-1.5 bg-muted/40 px-2.5 py-1 text-left font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Icon name="FileText" className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
@@ -396,7 +407,7 @@ export function ExplorerApp({
           )}
           {!current.running && current.entries.length === 0 && current.groups.length === 0 && current.raw.trim() === "" ? (
             <p className="p-3 text-muted-foreground">
-              {current.mode === "search" ? "결과 내용은 기록되지 않았습니다." : "항목이 없습니다."}
+              {current.mode === "search" ? s.explorer.noSearchResults : s.explorer.noEntries}
             </p>
           ) : null}
         </div>
@@ -405,9 +416,9 @@ export function ExplorerApp({
         {selectedEntry !== null
           ? [selectedEntry.path, selectedEntry.size, selectedEntry.modified].filter(Boolean).join(" · ")
           : current.mode === "search"
-            ? `${current.groups.length}개 파일 · ${matchCount}건 일치`
-            : `${current.entries.length}개 항목`}
-        {current.failed ? " · 실패" : ""}
+            ? s.explorer.matchSummary(current.groups.length, matchCount)
+            : s.explorer.entrySummary(current.entries.length)}
+        {current.failed ? s.explorer.failedSuffix : ""}
       </p>
     </div>
   );
@@ -426,6 +437,7 @@ function FileEntries({
   onSelect: (path: string) => void;
   onOpen: (path: string) => void;
 }) {
+  const s = useStrings();
   return (
     <ul
       className={cn(
@@ -439,7 +451,7 @@ function FileEntries({
             type="button"
             onClick={() => onSelect(entry.path)}
             onDoubleClick={() => (entry.isDir ? undefined : onOpen(entry.path))}
-            title={entry.isDir ? entry.path : `${entry.path}\n두 번 눌러 편집기에서 열기`}
+            title={entry.isDir ? entry.path : `${entry.path}\n${s.explorer.openInEditor}`}
             className={cn(
               "w-full rounded-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
               layout === "grid" ? "flex flex-col items-center gap-1 p-1.5 text-center" : "flex items-center gap-2 px-2 py-1 text-left",
@@ -469,6 +481,7 @@ function FileEntries({
 // ── Terminal ────────────────────────────────────────────────────────────────
 
 export function TerminalApp({ entries }: { entries: readonly TerminalEntry[] }) {
+  const s = useStrings();
   const last = entries[entries.length - 1];
   const scroll = useStickToBottom(`${entries.length}:${last?.output.length ?? 0}:${last?.running}`);
   return (
@@ -489,10 +502,10 @@ export function TerminalApp({ entries }: { entries: readonly TerminalEntry[] }) 
           {entry.output === "" ? null : (
             <pre className="whitespace-pre-wrap break-all text-muted-foreground" style={{ fontFamily: "inherit" }}>{entry.output}</pre>
           )}
-          {entry.running ? <span className="agent-desktop-caret" aria-label="실행 중" /> : null}
+          {entry.running ? <span className="agent-desktop-caret" aria-label={s.status.running} /> : null}
           {!entry.running && entry.failed ? (
             <p className="text-destructive-text">
-              [종료 코드 {entry.exitCode ?? "?"}]
+              {s.terminal.exitCode(entry.exitCode ?? "?")}
             </p>
           ) : null}
         </div>
@@ -513,6 +526,8 @@ export function TerminalApp({ entries }: { entries: readonly TerminalEntry[] }) 
 export interface LoadedFile {
   content: string | null;
   truncated: boolean;
+  /** A cause with wording of its own; `error` carries anything else. */
+  errorCode: "not-text" | null;
   error: string | null;
 }
 
@@ -525,6 +540,7 @@ export function EditorApp({
   docs: readonly EditorDoc[];
   loadFile: (path: string) => Promise<LoadedFile>;
 }) {
+  const s = useStrings();
   // The newest document per path and kind; older reads of the same file would
   // only repeat the tab.
   const tabs: EditorDoc[] = [];
@@ -537,11 +553,11 @@ export function EditorApp({
   const { current, pick } = useFollowLatest(visible);
 
   if (current === null) {
-    return <EmptyApp icon="Code">에이전트가 파일을 읽거나 수정하면 여기에 열립니다.</EmptyApp>;
+    return <EmptyApp icon="Code">{s.editor.empty}</EmptyApp>;
   }
   return (
     <div className="flex h-full flex-col text-xs">
-      <div role="tablist" aria-label="열린 파일" className="flex shrink-0 overflow-x-auto border-b border-border bg-muted/40">
+      <div role="tablist" aria-label={s.editor.openFiles} className="flex shrink-0 overflow-x-auto border-b border-border bg-muted/40">
         {visible.map((doc) => (
           <button
             key={doc.key}
@@ -557,13 +573,13 @@ export function EditorApp({
           >
             <Icon name={doc.kind === "diff" ? "FileDiff" : "FileText"} className="size-3.5 shrink-0" aria-hidden />
             <span className="truncate">{basename(doc.path)}</span>
-            {doc.kind === "diff" ? <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-label="수정됨" /> : null}
+            {doc.kind === "diff" ? <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-label={s.editor.modified} /> : null}
           </button>
         ))}
       </div>
       <p className="shrink-0 truncate border-b border-border px-2.5 py-1 font-mono text-[11px] text-muted-foreground" title={current.path}>
         {current.path}
-        {current.kind === "diff" ? ` · ${changeLabel(current.changeKind)}` : ""}
+        {current.kind === "diff" ? ` · ${changeLabel(current.changeKind, s)}` : ""}
       </p>
       <div className="min-h-0 flex-1 overflow-auto">
         <EditorBody key={current.key} doc={current} loadFile={loadFile} />
@@ -572,10 +588,10 @@ export function EditorApp({
   );
 }
 
-function changeLabel(kind: string | null): string {
-  if (kind === "add") return "새 파일";
-  if (kind === "delete") return "삭제";
-  return "수정";
+function changeLabel(kind: string | null, s: Strings): string {
+  if (kind === "add") return s.editor.addKind;
+  if (kind === "delete") return s.editor.deleteKind;
+  return s.editor.editKind;
 }
 
 function EditorBody({
@@ -585,6 +601,7 @@ function EditorBody({
   doc: EditorDoc;
   loadFile: (path: string) => Promise<LoadedFile>;
 }) {
+  const s = useStrings();
   const [file, setFile] = useState<LoadedFile | null>(null);
   const needsLoad = doc.kind === "read" && !doc.running;
   useEffect(() => {
@@ -600,23 +617,27 @@ function EditorBody({
 
   if (doc.kind === "diff") {
     return doc.body === null || doc.body === "" ? (
-      <p className="p-3 text-muted-foreground">변경 내용이 기록되지 않았습니다.</p>
+      <p className="p-3 text-muted-foreground">{s.editor.noDiff}</p>
     ) : (
       // The recorded hunks carry no positions, so line numbers would be invented.
       <Diff patch={normalizePatch(doc.body)} path={doc.path} showLineNumbers={false} />
     );
   }
   if (doc.kind === "output") {
-    return doc.running && (doc.body ?? "") === "" ? <Loading label="여는 중…" /> : <SourceCode content={doc.body ?? ""} path={doc.path} />;
+    return doc.running && (doc.body ?? "") === "" ? <Loading label={s.editor.opening} /> : <SourceCode content={doc.body ?? ""} path={doc.path} />;
   }
-  if (doc.running || file === null) return <Loading label="여는 중…" />;
+  if (doc.running || file === null) return <Loading label={s.editor.opening} />;
   if (file.content === null) {
-    return <p className="p-3 text-muted-foreground">파일을 열 수 없습니다: {file.error}</p>;
+    return (
+      <p className="p-3 text-muted-foreground">
+        {s.editor.openFailed(file.errorCode === "not-text" ? s.editor.notText : (file.error ?? ""))}
+      </p>
+    );
   }
   return (
     <>
       <SourceCode content={file.content} path={doc.path} />
-      {file.truncated ? <p className="p-2 text-center text-muted-foreground">파일이 커서 앞부분만 표시합니다.</p> : null}
+      {file.truncated ? <p className="p-2 text-center text-muted-foreground">{s.editor.truncated}</p> : null}
     </>
   );
 }
@@ -633,33 +654,34 @@ function Loading({ label }: { label: string }) {
 // ── Browser ─────────────────────────────────────────────────────────────────
 
 export function BrowserApp({ pages }: { pages: readonly BrowserPage[] }) {
+  const s = useStrings();
   const { current, index, step } = useFollowLatest(pages);
   if (current === null) {
-    return <EmptyApp icon="Globe">에이전트가 웹을 검색하거나 페이지를 열면 여기에 표시됩니다.</EmptyApp>;
+    return <EmptyApp icon="Globe">{s.browser.empty}</EmptyApp>;
   }
   return (
     <div className="flex h-full flex-col text-xs">
       <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1.5">
-        <ToolbarButton label="뒤로" icon="ChevronLeft" disabled={index <= 0} onClick={() => step(-1)} />
-        <ToolbarButton label="앞으로" icon="ChevronRight" disabled={index >= pages.length - 1} onClick={() => step(1)} />
+        <ToolbarButton label={s.browser.back} icon="ChevronLeft" disabled={index <= 0} onClick={() => step(-1)} />
+        <ToolbarButton label={s.browser.forward} icon="ChevronRight" disabled={index >= pages.length - 1} onClick={() => step(1)} />
         <div className="mx-1 flex min-w-0 flex-1 items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-1">
           <Icon name={current.kind === "search" ? "Search" : "Lock"} className="size-3 shrink-0 text-muted-foreground" aria-hidden />
           <span className="truncate text-[11px]" title={current.address}>{current.address}</span>
         </div>
-        {current.running ? <Icon name="Loading" className="size-3.5 animate-spin text-muted-foreground" aria-label="불러오는 중" /> : null}
+        {current.running ? <Icon name="Loading" className="size-3.5 animate-spin text-muted-foreground" aria-label={s.status.loading} /> : null}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {current.kind === "search" ? (
           <p className="mb-2 flex items-center gap-1.5 text-sm font-medium">
             <Icon name="Search" className="size-4 text-muted-foreground" aria-hidden />
-            검색 결과
+            {s.browser.searchResults}
           </p>
         ) : null}
         {current.note === null ? null : (
           <p className="mb-2 rounded-md bg-muted/60 px-2 py-1 text-[11px] text-muted-foreground">{current.note}</p>
         )}
         {current.body.trim() === "" ? (
-          current.running ? <Loading label="페이지를 불러오는 중…" /> : <p className="text-muted-foreground">{current.failed ? "페이지를 불러오지 못했습니다." : "표시할 내용이 없습니다."}</p>
+          current.running ? <Loading label={s.browser.loadingPage} /> : <p className="text-muted-foreground">{current.failed ? s.browser.pageFailed : s.browser.nothingToShow}</p>
         ) : (
           <Markdown content={current.body} />
         )}
@@ -671,25 +693,27 @@ export function BrowserApp({ pages }: { pages: readonly BrowserPage[] }) {
 // ── Task manager ────────────────────────────────────────────────────────────
 
 function StatusGlyph({ status }: { status: string }) {
-  if (status === "completed") return <Icon name="CircleCheck" className="size-4 shrink-0 text-success" aria-label="완료" />;
-  if (status === "failed") return <Icon name="CircleX" className="size-4 shrink-0 text-destructive-text" aria-label="실패" />;
-  if (status === "interrupted") return <Icon name="Unavailable" className="size-4 shrink-0 text-muted-foreground" aria-label="중단됨" />;
-  if (status === "pending") return <Icon name="Circle" className="size-4 shrink-0 text-muted-foreground" aria-label="대기" />;
-  return <Icon name="Loading" className="size-4 shrink-0 animate-spin text-foreground" aria-label="진행 중" />;
+  const s = useStrings();
+  if (status === "completed") return <Icon name="CircleCheck" className="size-4 shrink-0 text-success" aria-label={s.status.completed} />;
+  if (status === "failed") return <Icon name="CircleX" className="size-4 shrink-0 text-destructive-text" aria-label={s.status.failed} />;
+  if (status === "interrupted") return <Icon name="Unavailable" className="size-4 shrink-0 text-muted-foreground" aria-label={s.status.interrupted} />;
+  if (status === "pending") return <Icon name="Circle" className="size-4 shrink-0 text-muted-foreground" aria-label={s.status.pending} />;
+  return <Icon name="Loading" className="size-4 shrink-0 animate-spin text-foreground" aria-label={s.status.inProgress} />;
 }
 
 export function TasksApp({ plan, tasks }: { plan: PlanState | null; tasks: readonly TaskEntry[] }) {
+  const s = useStrings();
   if (plan === null && tasks.length === 0) {
-    return <EmptyApp icon="ListTodo">에이전트가 계획을 세우거나 하위 에이전트를 실행하면 여기에 표시됩니다.</EmptyApp>;
+    return <EmptyApp icon="ListTodo">{s.tasks.empty}</EmptyApp>;
   }
   const done = plan?.steps.filter((step) => step.status === "completed").length ?? 0;
   const total = plan?.steps.length ?? 0;
   return (
     <div className="h-full space-y-3 overflow-y-auto p-3 text-xs">
       {plan === null ? null : (
-        <section aria-label="계획">
+        <section aria-label={s.tasks.plan}>
           <div className="mb-1.5 flex items-center justify-between">
-            <h3 className="font-medium">계획</h3>
+            <h3 className="font-medium">{s.tasks.plan}</h3>
             {total > 0 ? <span className="text-muted-foreground">{done}/{total}</span> : null}
           </div>
           {total > 0 ? (
@@ -712,8 +736,8 @@ export function TasksApp({ plan, tasks }: { plan: PlanState | null; tasks: reado
         </section>
       )}
       {tasks.length === 0 ? null : (
-        <section aria-label="프로세스">
-          <h3 className="mb-1.5 font-medium">프로세스</h3>
+        <section aria-label={s.tasks.processes}>
+          <h3 className="mb-1.5 font-medium">{s.tasks.processes}</h3>
           <ul className="divide-y divide-border rounded-lg border border-border">
             {tasks.map((task) => (
               <li key={task.key} className="flex items-start gap-2 p-2">
@@ -722,7 +746,7 @@ export function TasksApp({ plan, tasks }: { plan: PlanState | null; tasks: reado
                 <div className="min-w-0 flex-1">
                   <p className="flex items-center gap-1.5 font-medium">
                     <Icon name={task.kind === "agent" ? "Bot" : "Layers"} className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                    <span className="truncate">{task.title}</span>
+                    <span className="truncate">{task.title ?? s.tasks.untitled}</span>
                   </p>
                   {task.detail === null || task.detail === "" ? null : (
                     <p className="mt-0.5 line-clamp-4 whitespace-pre-wrap text-muted-foreground">{task.detail}</p>
@@ -740,39 +764,40 @@ export function TasksApp({ plan, tasks }: { plan: PlanState | null; tasks: reado
 // ── Toolbox ─────────────────────────────────────────────────────────────────
 
 export function ToolsApp({ tools }: { tools: readonly ToolEntry[] }) {
+  const s = useStrings();
   const { current, pick } = useFollowLatest(tools);
   if (current === null) {
-    return <EmptyApp icon="Toolbox">에이전트가 그 밖의 도구를 호출하면 여기에 표시됩니다.</EmptyApp>;
+    return <EmptyApp icon="Toolbox">{s.tools.empty}</EmptyApp>;
   }
   return (
     <div className="flex h-full text-xs">
-      <nav aria-label="도구 호출" className="w-2/5 max-w-56 shrink-0 overflow-y-auto border-r border-border bg-muted/40 p-1.5">
+      <nav aria-label={s.tools.calls} className="w-2/5 max-w-56 shrink-0 overflow-y-auto border-r border-border bg-muted/40 p-1.5">
         {[...tools].reverse().map((tool) => (
           <button
             key={tool.key}
             type="button"
             onClick={() => pick(tool.key)}
-            title={tool.name}
+            title={tool.name ?? s.tools.untitled}
             className={cn(
               "flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
               tool.key === current.key && "bg-accent text-accent-foreground",
             )}
           >
             <StatusGlyph status={tool.status === "pending" ? "running" : tool.status} />
-            <span className="truncate">{tool.name}</span>
+            <span className="truncate">{tool.name ?? s.tools.untitled}</span>
           </button>
         ))}
       </nav>
       <div className="min-w-0 flex-1 space-y-2 overflow-y-auto p-2.5">
         <p className="font-medium">
-          {current.name}
+          {current.name ?? s.tools.untitled}
           {current.server === null ? null : <span className="ml-1.5 font-normal text-muted-foreground">{current.server}</span>}
         </p>
-        {current.args === null ? null : <ToolBlock label="입력">{current.args}</ToolBlock>}
+        {current.args === null ? null : <ToolBlock label={s.tools.input}>{current.args}</ToolBlock>}
         {current.result === null ? (
-          current.status === "pending" ? <Loading label="실행 중…" /> : null
+          current.status === "pending" ? <Loading label={s.tools.running} /> : null
         ) : (
-          <ToolBlock label={current.status === "failed" ? "오류" : "결과"}>{current.result}</ToolBlock>
+          <ToolBlock label={current.status === "failed" ? s.tools.error : s.tools.result}>{current.result}</ToolBlock>
         )}
       </div>
     </div>

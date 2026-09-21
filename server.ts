@@ -23,6 +23,12 @@ import {
 } from "./lib/desktop/feed";
 
 import { APP_IDS } from "./lib/desktop/model";
+import {
+  LANGUAGE_DEFAULT,
+  LANGUAGE_OPTIONS,
+  LOCALES,
+  strings,
+} from "./lib/desktop/i18n";
 
 export type {
   DeskEvent,
@@ -66,6 +72,8 @@ export const rpcContract = defineRpcContract({
       .object({
         threadId: z.string().min(1),
         afterSeq: z.number().int().min(0),
+        /** The caller's resolved language, for the text the flattener writes. */
+        locale: z.enum(LOCALES),
       })
       .strict(),
     output: z.object({
@@ -92,7 +100,7 @@ export const rpcContract = defineRpcContract({
         prompt: z.string().min(1).max(20_000),
       })
       .strict(),
-    output: z.object({ threadId: z.string() }),
+    output: z.object({ threadId: z.string().nullable() }),
   },
   send: {
     input: z
@@ -124,6 +132,9 @@ export const rpcContract = defineRpcContract({
       path: z.string(),
       content: z.string().nullable(),
       truncated: z.boolean(),
+      /** A cause the frontend has wording for. */
+      errorCode: z.enum(["not-text"]).nullable(),
+      /** A raw system message, shown as-is when there is no code for it. */
       error: z.string().nullable(),
     }),
   },
@@ -134,6 +145,19 @@ function describe(cause: unknown): string {
 }
 
 export default async function plugin(bb: BbPluginApi) {
+  // Declared so BB renders the picker on the plugin's page. The frontend reads
+  // the effective value itself; nothing on this side needs it.
+  bb.settings.define({
+    language: {
+      type: "select",
+      label: "Language / 언어",
+      description:
+        "Language of the desktop's own labels. `auto` follows the browser. / 데스크톱 자체 문구의 언어. `auto` 는 브라우저를 따릅니다.",
+      options: [...LANGUAGE_OPTIONS],
+      default: LANGUAGE_DEFAULT,
+    },
+  });
+
   function summarize(thread: unknown): ThreadSummary | null {
     if (!isObject(thread)) return null;
     const id = str(thread.id);
@@ -141,7 +165,7 @@ export default async function plugin(bb: BbPluginApi) {
     return {
       id,
       // An unnamed thread still carries the start of its first prompt.
-      title: str(thread.title) || str(thread.titleFallback) || "제목 없는 스레드",
+      title: str(thread.title) || str(thread.titleFallback) || null,
       status: str(thread.status) ?? "unknown",
       projectId: str(thread.projectId),
       updatedAt: num(thread.updatedAt) ?? num(thread.createdAt),
@@ -170,7 +194,8 @@ export default async function plugin(bb: BbPluginApi) {
   }
 
   bb.rpc.register(rpcContract, {
-    feed: async ({ threadId, afterSeq }) => {
+    feed: async ({ threadId, afterSeq, locale }) => {
+      const feedStrings = strings(locale).feed;
       const events: DeskEvent[] = [];
       let cursor = afterSeq;
       let hasMore = false;
@@ -182,7 +207,7 @@ export default async function plugin(bb: BbPluginApi) {
           types: FEED_TYPES,
         })) as unknown as RawEvent[];
         for (const row of rows) {
-          const event = toDeskEvent(row);
+          const event = toDeskEvent(row, feedStrings);
           if (event !== null) events.push(event);
         }
         if (rows.length > 0) cursor = rows[rows.length - 1].seq;
@@ -232,9 +257,7 @@ export default async function plugin(bb: BbPluginApi) {
         environment: { type: "project-default" },
         prompt,
       })) as unknown;
-      const threadId = isObject(thread) ? str(thread.id) : null;
-      if (threadId === null) throw new Error("BB가 새 스레드의 id를 돌려주지 않았습니다.");
-      return { threadId };
+      return { threadId: isObject(thread) ? str(thread.id) : null };
     },
 
     send: async ({ threadId, text }) => {
@@ -268,17 +291,18 @@ export default async function plugin(bb: BbPluginApi) {
         }
         const file = await bb.sdk.files.read({ path });
         if (file.contentEncoding !== "utf8") {
-          return { path, content: null, truncated: false, error: "텍스트 파일이 아닙니다." };
+          return { path, content: null, truncated: false, errorCode: "not-text" as const, error: null };
         }
         const truncated = file.content.length > MAX_FILE_BYTES;
         return {
           path,
           content: truncated ? file.content.slice(0, MAX_FILE_BYTES) : file.content,
           truncated,
+          errorCode: null,
           error: null,
         };
       } catch (cause) {
-        return { path, content: null, truncated: false, error: describe(cause) };
+        return { path, content: null, truncated: false, errorCode: null, error: describe(cause) };
       }
     },
   });

@@ -1,6 +1,10 @@
 // Flattens BB's raw thread events into the bounded `DeskEvent` stream the
 // desktop replays. Pure: no `bb` handle, so it runs under a plain test runner.
 import { z } from "zod";
+import type { Strings } from "./i18n";
+
+/** Only the few strings the flattener itself writes into item text. */
+type FeedStrings = Strings["feed"];
 
 const MAX_TEXT = 24_000;
 const MAX_OUTPUT = 16_000;
@@ -90,7 +94,8 @@ export type DeskEvent = z.infer<typeof deskEventSchema>;
 
 export const threadSummarySchema = z.object({
   id: z.string(),
-  title: z.string(),
+  /** Null when the thread has no name yet; the frontend names it in its language. */
+  title: z.string().nullable(),
   status: z.string(),
   projectId: z.string().nullable(),
   updatedAt: z.number().nullable(),
@@ -116,16 +121,16 @@ export function num(value: unknown): number | null {
 }
 
 /** Keep the head: listings and search results read top-down. */
-function clip(value: string | null, max: number): string | null {
+function clip(value: string | null, max: number, s: FeedStrings): string | null {
   if (value === null || value.length <= max) return value;
-  return `${value.slice(0, max)}\n… (${value.length - max}자 생략)`;
+  return `${value.slice(0, max)}\n${s.elided(value.length - max)}`;
 }
 
-function stringify(value: unknown, max: number): string | null {
+function stringify(value: unknown, max: number, s: FeedStrings): string | null {
   if (value === undefined || value === null) return null;
-  if (typeof value === "string") return clip(value, max);
+  if (typeof value === "string") return clip(value, max, s);
   try {
-    return clip(JSON.stringify(value, null, 2), max);
+    return clip(JSON.stringify(value, null, 2), max, s);
   } catch {
     return null;
   }
@@ -154,7 +159,7 @@ const ITEM_TYPES: Readonly<Record<string, DeskItemType>> = {
   imageGeneration: "image",
 };
 
-function toDeskItem(raw: unknown, phase: "started" | "completed"): DeskItem | null {
+function toDeskItem(raw: unknown, phase: "started" | "completed", s: FeedStrings): DeskItem | null {
   if (!isObject(raw)) return null;
   const id = str(raw.id);
   const rawType = str(raw.type);
@@ -200,19 +205,19 @@ function toDeskItem(raw: unknown, phase: "started" | "completed"): DeskItem | nu
   switch (rawType) {
     case "agentMessage":
     case "plan":
-      item.text = clip(str(raw.text), MAX_TEXT);
+      item.text = clip(str(raw.text), MAX_TEXT, s);
       break;
     case "reasoning": {
       const parts = [raw.summary, raw.content].flatMap((part) =>
         Array.isArray(part) ? part.filter((p) => typeof p === "string") : [],
       );
-      item.text = clip(parts.join("\n").trim(), MAX_TEXT);
+      item.text = clip(parts.join("\n").trim(), MAX_TEXT, s);
       break;
     }
     case "commandExecution":
-      item.command = clip(str(raw.command), MAX_ARGS);
+      item.command = clip(str(raw.command), MAX_ARGS, s);
       item.cwd = str(raw.cwd);
-      item.output = clip(str(raw.aggregatedOutput), MAX_OUTPUT);
+      item.output = clip(str(raw.aggregatedOutput), MAX_OUTPUT, s);
       item.exitCode = num(raw.exitCode);
       break;
     case "fileRead":
@@ -223,7 +228,7 @@ function toDeskItem(raw: unknown, phase: "started" | "completed"): DeskItem | nu
         ? raw.changes.filter(isObject).map((change) => ({
             path: str(change.path) ?? "",
             kind: str(change.kind) ?? "update",
-            diff: clip(str(change.diff), MAX_DIFF),
+            diff: clip(str(change.diff), MAX_DIFF, s),
           }))
         : [];
       item.path = item.changes[0]?.path ?? null;
@@ -237,26 +242,26 @@ function toDeskItem(raw: unknown, phase: "started" | "completed"): DeskItem | nu
       item.queries = Array.isArray(raw.queries)
         ? raw.queries.filter((q): q is string => typeof q === "string")
         : [];
-      item.text = clip(str(raw.resultText), MAX_TEXT);
+      item.text = clip(str(raw.resultText), MAX_TEXT, s);
       break;
     case "webFetch":
       item.url = str(raw.url);
       item.query = str(raw.prompt) ?? str(raw.pattern);
-      item.text = clip(str(raw.resultText), MAX_TEXT);
+      item.text = clip(str(raw.resultText), MAX_TEXT, s);
       break;
     case "toolCall":
       item.tool = str(raw.tool);
       item.server = str(raw.server);
-      item.args = stringify(raw.arguments, MAX_ARGS);
-      item.text = stringify(raw.error ?? raw.result, MAX_TEXT);
+      item.args = stringify(raw.arguments, MAX_ARGS, s);
+      item.text = stringify(raw.error ?? raw.result, MAX_TEXT, s);
       if (typeof raw.error === "string") item.status = "failed";
       break;
     case "delegation":
       item.title = item.title ?? str(raw.label);
-      item.text = clip(str(raw.summary), MAX_TEXT);
+      item.text = clip(str(raw.summary), MAX_TEXT, s);
       break;
     case "planSteps":
-      item.text = clip(str(raw.explanation), MAX_TEXT);
+      item.text = clip(str(raw.explanation), MAX_TEXT, s);
       item.steps = Array.isArray(raw.steps)
         ? raw.steps.filter(isObject).map((step) => ({
             step: str(step.step) ?? "",
@@ -266,7 +271,7 @@ function toDeskItem(raw: unknown, phase: "started" | "completed"): DeskItem | nu
       break;
     case "backgroundTask":
       item.title = item.title ?? str(raw.description);
-      item.text = clip(str(raw.error) ?? str(raw.summary), MAX_TEXT);
+      item.text = clip(str(raw.error) ?? str(raw.summary), MAX_TEXT, s);
       item.tool = str(raw.taskType);
       break;
     case "imageGeneration":
@@ -285,21 +290,21 @@ export interface RawEvent {
   data: unknown;
 }
 
-function promptText(input: unknown): string {
+function promptText(input: unknown, s: FeedStrings): string {
   if (!Array.isArray(input)) return "";
   return input
     .filter(isObject)
     .map((block) => {
       if (block.type === "text") return str(block.text) ?? "";
-      if (block.type === "image" || block.type === "localImage") return "[이미지]";
-      if (block.type === "localFile") return `[파일] ${str(block.path) ?? ""}`;
+      if (block.type === "image" || block.type === "localImage") return s.image;
+      if (block.type === "localFile") return s.file(str(block.path) ?? "");
       return "";
     })
     .filter((part) => part !== "")
     .join("\n");
 }
 
-export function toDeskEvent(raw: RawEvent): DeskEvent | null {
+export function toDeskEvent(raw: RawEvent, s: FeedStrings): DeskEvent | null {
   const data = isObject(raw.data) ? raw.data : {};
   const base = {
     seq: raw.seq,
@@ -314,7 +319,7 @@ export function toDeskEvent(raw: RawEvent): DeskEvent | null {
 
   switch (raw.type) {
     case "client/turn/requested": {
-      const text = clip(promptText(data.input), MAX_TEXT);
+      const text = clip(promptText(data.input, s), MAX_TEXT, s);
       if (text === null || text === "") return null;
       return {
         ...base,
@@ -330,7 +335,7 @@ export function toDeskEvent(raw: RawEvent): DeskEvent | null {
     case "item/started":
     case "item/completed": {
       const phase = raw.type === "item/started" ? "started" : "completed";
-      const item = toDeskItem(data.item, phase);
+      const item = toDeskItem(data.item, phase, s);
       return item === null ? null : { ...base, kind: "item", phase, item };
     }
     case "item/agentMessage/delta":

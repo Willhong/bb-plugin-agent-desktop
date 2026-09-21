@@ -9,8 +9,8 @@ import { LoginScreen } from "./login";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import {
+  APP_ICONS,
   APP_IDS,
-  APP_META,
   deriveDesktop,
   replaySteps,
   type AppId,
@@ -40,6 +40,8 @@ import {
   type WindowRect,
 } from "@/lib/desktop/layout";
 import { WindowFrame, type WindowState } from "./window";
+import { useLocale, useStrings } from "@/hooks/useStrings";
+import { INTL_TAG, type Locale, type Strings } from "@/lib/desktop/i18n";
 
 const ACTIVE_POLL_MS = 900;
 const IDLE_POLL_MS = 2_500;
@@ -61,7 +63,7 @@ interface Feed {
 
 const EMPTY_FEED: Feed = { events: [], thread: null, loaded: false, error: null };
 
-function useThreadFeed(threadId: string | null): Feed & { refresh: () => void } {
+function useThreadFeed(threadId: string | null, locale: Locale): Feed & { refresh: () => void } {
   const rpc = useRpc<typeof rpcContract>();
   const rpcRef = useRef(rpc);
   rpcRef.current = rpc;
@@ -86,7 +88,7 @@ function useThreadFeed(threadId: string | null): Feed & { refresh: () => void } 
       inFlight = true;
       let delay = IDLE_POLL_MS;
       try {
-        const page = await rpcRef.current.call("feed", { threadId, afterSeq });
+        const page = await rpcRef.current.call("feed", { threadId, afterSeq, locale });
         if (cancelled) return;
         afterSeq = page.lastSeq;
         setFeed((previous) => ({
@@ -128,7 +130,9 @@ function useThreadFeed(threadId: string | null): Feed & { refresh: () => void } 
       refreshRef.current = () => {};
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [threadId]);
+    // Item text is flattened server-side in one language, so switching
+    // languages re-reads the thread instead of mixing the two.
+  }, [threadId, locale]);
 
   const refresh = useCallback(() => refreshRef.current(), []);
   return { ...feed, refresh };
@@ -142,7 +146,7 @@ type Windows = Partial<Record<AppId, WindowState>>;
  * The layout the user left behind, shared by every session. `null` while it
  * loads, so the first arrangement waits for it instead of jumping afterwards.
  */
-function useSavedLayout(variant: "page" | "panel") {
+function useSavedLayout(variant: "page" | "panel", s: Strings) {
   const rpc = useRpc<typeof rpcContract>();
   const [saved, setSaved] = useState<SavedLayout | null>(null);
   useEffect(() => {
@@ -165,10 +169,10 @@ function useSavedLayout(variant: "page" | "panel") {
     (layout: SavedLayout) => {
       setSaved(layout);
       rpc.call("layout_set", { variant, layout }).catch((cause: unknown) => {
-        toast.error(`창 위치를 저장하지 못했습니다: ${cause instanceof Error ? cause.message : String(cause)}`);
+        toast.error(s.shell.layoutSaveFailed(cause instanceof Error ? cause.message : String(cause)));
       });
     },
-    [rpc, variant],
+    [rpc, variant, s],
   );
   return { saved, save };
 }
@@ -338,9 +342,10 @@ export function Desktop({
 }) {
   const rpc = useRpc<typeof rpcContract>();
   const navigate = useBbNavigate();
-  const feed = useThreadFeed(threadId);
+  const s = useStrings();
+  const feed = useThreadFeed(threadId, useLocale());
   const stage = useStageSize();
-  const layout = useSavedLayout(variant);
+  const layout = useSavedLayout(variant, s);
   const manager = useWindowManager(stage.size, layout.saved);
   const { raise, arrange } = manager;
 
@@ -438,11 +443,17 @@ export function Desktop({
     (path: string) => {
       let pending = fileCache.current.get(path);
       if (pending === undefined) {
-        pending = rpc.call("read_file", { path, threadId }).then(
-          (file) => ({ content: file.content, truncated: file.truncated, error: file.error }),
+        pending = rpc.call("read_file", { path, threadId }).then<LoadedFile, LoadedFile>(
+          (file) => ({
+            content: file.content,
+            truncated: file.truncated,
+            errorCode: file.errorCode,
+            error: file.error,
+          }),
           (cause: unknown) => ({
             content: null,
             truncated: false,
+            errorCode: null,
             error: cause instanceof Error ? cause.message : String(cause),
           }),
         );
@@ -492,7 +503,7 @@ export function Desktop({
       feed.refresh();
     } catch (cause) {
       setOutbox((previous) => previous.filter((waiting) => waiting.key !== entry.key));
-      toast.error(cause instanceof Error ? cause.message : "메시지를 보내지 못했습니다.");
+      toast.error(cause instanceof Error ? cause.message : s.shell.sendFailed);
       throw cause;
     }
   };
@@ -599,9 +610,9 @@ export function Desktop({
               return (
                 <WindowFrame
                   key={app}
-                  title={APP_META[app].title}
+                  title={s.app[app]}
                   subtitle={subtitles[app] ?? null}
-                  icon={APP_META[app].icon}
+                  icon={APP_ICONS[app]}
                   state={state}
                   stage={stageForWindows}
                   active={manager.active === app}
@@ -644,13 +655,13 @@ export function Desktop({
 
 // ── Chrome ──────────────────────────────────────────────────────────────────
 
-function useClock(): string {
+function useClock(intlTag: string): string {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 15_000);
     return () => clearInterval(timer);
   }, []);
-  return now.toLocaleString([], { month: "short", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" });
+  return now.toLocaleString(intlTag, { month: "short", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" });
 }
 
 function MenuBarButton({
@@ -704,30 +715,33 @@ function MenuBar({
   onNewChat: (() => void) | null;
   onTile: (() => void) | null;
 }) {
-  const time = useClock();
+  const s = useStrings();
+  const time = useClock(INTL_TAG[useLocale()]);
   return (
     <div className="agent-desktop-glass z-[1] flex h-7 shrink-0 items-center gap-2 border-b border-border/60 px-2.5 text-xs">
       <Icon name="Laptop" className="size-3.5 shrink-0" aria-hidden />
       <span className="shrink-0 font-semibold">Agent OS</span>
-      <span className="min-w-0 truncate text-muted-foreground">{thread?.title ?? ""}</span>
+      <span className="min-w-0 truncate text-muted-foreground">
+        {thread === null ? "" : (thread.title ?? s.shell.untitledThread)}
+      </span>
       {thread === null ? null : (
         <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
           <span className={cn("size-1.5 rounded-full", running ? "animate-pulse bg-success" : "bg-muted-foreground/50")} />
-          {running ? "실행 중" : "대기"}
+          {running ? s.status.running : s.status.idle}
         </span>
       )}
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
         <MenuBarButton
-          label={autoOpen ? "에이전트 동작에 따라 창 자동으로 열기: 켜짐" : "에이전트 동작에 따라 창 자동으로 열기: 꺼짐"}
+          label={s.shell.autoOpen(autoOpen)}
           icon={autoOpen ? "Eye" : "EyeOff"}
           pressed={autoOpen}
           onClick={() => onAutoOpen(!autoOpen)}
         />
-        {onTile === null ? null : <MenuBarButton label="창 정렬" icon="GridView" onClick={onTile} />}
-        {onNewChat === null ? null : <MenuBarButton label="새 채팅" icon="MessageSquarePlus" onClick={onNewChat} />}
-        {onSwitchThread === null ? null : <MenuBarButton label="다른 세션 열기" icon="UserRound" onClick={onSwitchThread} />}
-        {variant === "panel" && onOpenFull !== null ? <MenuBarButton label="전체 화면으로 열기" icon="Maximize2" onClick={onOpenFull} /> : null}
-        {variant === "page" && onOpenThread !== null ? <MenuBarButton label="채팅 화면으로 돌아가기" icon="MessageSquare" onClick={onOpenThread} /> : null}
+        {onTile === null ? null : <MenuBarButton label={s.shell.tileWindows} icon="GridView" onClick={onTile} />}
+        {onNewChat === null ? null : <MenuBarButton label={s.shell.newChat} icon="MessageSquarePlus" onClick={onNewChat} />}
+        {onSwitchThread === null ? null : <MenuBarButton label={s.shell.switchSession} icon="UserRound" onClick={onSwitchThread} />}
+        {variant === "panel" && onOpenFull !== null ? <MenuBarButton label={s.shell.openFullScreen} icon="Maximize2" onClick={onOpenFull} /> : null}
+        {variant === "page" && onOpenThread !== null ? <MenuBarButton label={s.shell.backToChat} icon="MessageSquare" onClick={onOpenThread} /> : null}
         <span className="ml-1.5 hidden tabular-nums text-muted-foreground sm:inline">{time}</span>
       </div>
     </div>
@@ -753,16 +767,21 @@ function ReplayBar({
   onTogglePlay: () => void;
   onSpeed: () => void;
 }) {
+  const s = useStrings();
   const live = position === null;
   const shown = live ? Math.max(0, total - 1) : position;
   return (
     <div className="agent-desktop-glass z-[1] flex h-8 shrink-0 items-center gap-1.5 border-b border-border/60 px-2.5 text-xs">
-      <MenuBarButton label="이전 단계" icon="ChevronLeft" onClick={() => onSeek(shown - 1)} />
-      <MenuBarButton label={playing ? "일시정지" : live ? "처음부터 재생" : "재생"} icon={playing ? "Pause" : "Play"} onClick={onTogglePlay} />
-      <MenuBarButton label="다음 단계" icon="ChevronRight" onClick={() => onSeek(shown + 1)} />
+      <MenuBarButton label={s.replay.previousStep} icon="ChevronLeft" onClick={() => onSeek(shown - 1)} />
+      <MenuBarButton
+        label={playing ? s.replay.pause : live ? s.replay.playFromStart : s.replay.play}
+        icon={playing ? "Pause" : "Play"}
+        onClick={onTogglePlay}
+      />
+      <MenuBarButton label={s.replay.nextStep} icon="ChevronRight" onClick={() => onSeek(shown + 1)} />
       <input
         type="range"
-        aria-label="세션 타임라인"
+        aria-label={s.replay.timeline}
         min={0}
         max={Math.max(0, total - 1)}
         value={shown}
@@ -776,7 +795,7 @@ function ReplayBar({
       <button
         type="button"
         onClick={onSpeed}
-        aria-label={`재생 속도 ${speed}배`}
+        aria-label={s.replay.speed(speed)}
         className="h-5 shrink-0 rounded px-1.5 tabular-nums outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
       >
         {speed}×
@@ -798,9 +817,10 @@ function ReplayBar({
 }
 
 function DesktopIcons({ onOpen }: { onOpen: (app: AppId) => void }) {
+  const s = useStrings();
   const [selected, setSelected] = useState<AppId | null>(null);
   return (
-    <ul aria-label="바탕 화면" className="absolute left-3 top-3 hidden flex-col gap-1 sm:flex">
+    <ul aria-label={s.shell.desktopIcons} className="absolute left-3 top-3 hidden flex-col gap-1 sm:flex">
       {APP_IDS.map((app) => (
         <li key={app}>
           <button
@@ -811,16 +831,16 @@ function DesktopIcons({ onOpen }: { onOpen: (app: AppId) => void }) {
               if (event.key === "Enter") onOpen(app);
             }}
             onBlur={() => setSelected((current) => (current === app ? null : current))}
-            title={`${APP_META[app].title} — 두 번 눌러 열기`}
+            title={s.shell.iconHint(s.app[app])}
             className={cn(
               "flex w-[68px] flex-col items-center gap-1 rounded-lg p-1.5 text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ring",
               selected === app ? "bg-accent/80 text-accent-foreground" : "hover:bg-accent/40",
             )}
           >
             <span className="agent-desktop-glass flex size-10 items-center justify-center rounded-xl border border-border/60 shadow-sm">
-              <Icon name={APP_META[app].icon} className="size-5" aria-hidden />
+              <Icon name={APP_ICONS[app]} className="size-5" aria-hidden />
             </span>
-            <span className="w-full truncate text-center font-medium">{APP_META[app].title}</span>
+            <span className="w-full truncate text-center font-medium">{s.app[app]}</span>
           </button>
         </li>
       ))}
@@ -845,6 +865,7 @@ function Dock({
   attentionSeq: number;
   onActivate: (app: AppId) => void;
 }) {
+  const s = useStrings();
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-2 z-[9999] flex justify-center px-2">
       <ul aria-label="Dock" className="agent-desktop-glass pointer-events-auto flex max-w-full items-end gap-1 overflow-x-auto rounded-2xl border border-border/60 p-1.5 shadow-lg">
@@ -856,8 +877,8 @@ function Dock({
               <button
                 type="button"
                 onClick={() => onActivate(app)}
-                aria-label={`${APP_META[app].title}${counts[app] > 0 ? `, ${counts[app]}건` : ""}`}
-                title={APP_META[app].title}
+                aria-label={s.shell.dockLabel(s.app[app], counts[app])}
+                title={s.app[app]}
                 className={cn(
                   "relative flex size-11 items-center justify-center rounded-xl border border-border/60 bg-card shadow-sm outline-none transition-transform hover:-translate-y-1 hover:scale-110 focus-visible:ring-2 focus-visible:ring-ring",
                   active === app && "bg-accent",
@@ -869,7 +890,7 @@ function Dock({
                   key={attention === app ? attentionSeq : 0}
                   className={cn("flex", attention === app && attentionSeq > 0 && "agent-desktop-bounce")}
                 >
-                  <Icon name={APP_META[app].icon} className="size-5" aria-hidden />
+                  <Icon name={APP_ICONS[app]} className="size-5" aria-hidden />
                 </span>
                 {busy.has(app) ? (
                   <span className="absolute -right-0.5 -top-0.5 flex size-3.5 items-center justify-center rounded-full bg-card">
@@ -897,16 +918,17 @@ function Dock({
 }
 
 function BootScreen({ error }: { error: string | null }) {
+  const s = useStrings();
   return (
     <div role="status" className="flex h-full flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
       <Icon name="Laptop" className="size-10" aria-hidden />
       {error === null ? (
         <p className="flex items-center gap-2">
           <Icon name="Loading" className="size-4 animate-spin" aria-hidden />
-          세션을 불러오는 중…
+          {s.shell.loadingSession}
         </p>
       ) : (
-        <p className="max-w-sm text-center text-destructive-text">세션을 불러오지 못했습니다: {error}</p>
+        <p className="max-w-sm text-center text-destructive-text">{s.shell.sessionFailed(error)}</p>
       )}
     </div>
   );

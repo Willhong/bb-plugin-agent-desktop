@@ -6,6 +6,8 @@ import { useRpc } from "@get-bb/plugin-sdk/app";
 import type { ProjectSummary, ThreadSummary, rpcContract } from "../../server";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
+import { useLocale, useStrings } from "@/hooks/useStrings";
+import { INTL_TAG, type Strings } from "@/lib/desktop/i18n";
 
 const ALL_PROJECTS = "all";
 const REMEMBERED_PROJECT_KEY = "agent-desktop:login-project";
@@ -14,15 +16,15 @@ function describe(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
-function ago(at: number | null): string {
+function ago(at: number | null, s: Strings, intlTag: string): string {
   if (at === null) return "";
   const minutes = Math.floor((Date.now() - at) / 60_000);
-  if (minutes < 1) return "방금";
-  if (minutes < 60) return `${minutes}분 전`;
+  if (minutes < 1) return s.login.justNow;
+  if (minutes < 60) return s.login.minutesAgo(minutes);
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}시간 전`;
+  if (hours < 24) return s.login.hoursAgo(hours);
   const days = Math.floor(hours / 24);
-  return days < 30 ? `${days}일 전` : new Date(at).toLocaleDateString();
+  return days < 30 ? s.login.daysAgo(days) : new Date(at).toLocaleDateString(intlTag);
 }
 
 function readRememberedProject(): string {
@@ -42,6 +44,8 @@ export function LoginScreen({
   onOpen: (threadId: string) => void;
 }) {
   const rpc = useRpc<typeof rpcContract>();
+  const s = useStrings();
+  const intlTag = INTL_TAG[useLocale()];
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [selected, setSelected] = useState<string>(readRememberedProject);
   const [threads, setThreads] = useState<ThreadSummary[] | null>(null);
@@ -102,25 +106,23 @@ export function LoginScreen({
   return (
     <div className="flex h-full items-center justify-center p-4">
       <section
-        aria-label="세션 선택"
+        aria-label={s.login.chooseSession}
         className="agent-desktop-glass @container flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border/60 shadow-xl"
       >
         <header className="flex shrink-0 flex-col items-center gap-1.5 px-5 pb-3 pt-5 text-center">
           <span className="flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground">
             <Icon name="UserRound" className="size-6" aria-hidden />
           </span>
-          <h2 className="text-sm font-semibold">어느 세션으로 로그인할까요?</h2>
-          <p className="text-xs text-muted-foreground">
-            프로젝트를 고른 뒤 기존 세션을 열거나 새 채팅을 시작하세요.
-          </p>
+          <h2 className="text-sm font-semibold">{s.login.heading}</h2>
+          <p className="text-xs text-muted-foreground">{s.login.subheading}</p>
         </header>
         <div className="flex min-h-0 flex-1 flex-col border-t border-border/60 @[520px]:flex-row">
           <nav
-            aria-label="프로젝트"
+            aria-label={s.login.projects}
             className="flex shrink-0 gap-1 overflow-x-auto border-b border-border/60 p-2 text-xs @[520px]:w-44 @[520px]:flex-col @[520px]:overflow-y-auto @[520px]:overflow-x-hidden @[520px]:border-b-0 @[520px]:border-r"
           >
             <ProjectButton
-              label="모든 프로젝트"
+              label={s.login.allProjects}
               icon="Layers"
               active={selected === ALL_PROJECTS}
               onClick={() => choose(ALL_PROJECTS)}
@@ -144,16 +146,14 @@ export function LoginScreen({
             />
             <div className="min-h-0 flex-1 overflow-y-auto p-2">
               <p className="px-2 pb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                최근 세션
+                {s.login.recentSessions}
               </p>
               {error !== null ? (
                 <p role="alert" className="p-3 text-center text-xs text-destructive-text">{error}</p>
               ) : threads === null ? (
-                <p role="status" className="p-3 text-center text-xs text-muted-foreground">불러오는 중…</p>
+                <p role="status" className="p-3 text-center text-xs text-muted-foreground">{s.status.loadingEllipsis}</p>
               ) : threads.length === 0 ? (
-                <p className="p-3 text-center text-xs text-muted-foreground">
-                  이 프로젝트에는 아직 세션이 없습니다. 위에서 새 채팅을 시작해 보세요.
-                </p>
+                <p className="p-3 text-center text-xs text-muted-foreground">{s.login.noSessions}</p>
               ) : (
                 <ul>
                   {threads.map((thread) => (
@@ -164,7 +164,7 @@ export function LoginScreen({
                         className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <span
-                          aria-label={thread.status === "active" || thread.status === "starting" ? "실행 중" : undefined}
+                          aria-label={thread.status === "active" || thread.status === "starting" ? s.status.running : undefined}
                           className={cn(
                             "size-2 shrink-0 rounded-full",
                             thread.status === "active" || thread.status === "starting"
@@ -173,7 +173,7 @@ export function LoginScreen({
                           )}
                         />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate font-medium">{thread.title}</span>
+                          <span className="block truncate font-medium">{thread.title ?? s.shell.untitledThread}</span>
                           {selected === ALL_PROJECTS && projectName(thread.projectId) !== null ? (
                             <span className="block truncate text-[11px] text-muted-foreground">
                               {projectName(thread.projectId)}
@@ -182,7 +182,7 @@ export function LoginScreen({
                         </span>
                         <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
                           {/* A running thread's `updatedAt` is when it started, not its latest activity. */}
-                          {thread.status === "active" || thread.status === "starting" ? "실행 중" : ago(thread.updatedAt)}
+                          {thread.status === "active" || thread.status === "starting" ? s.status.running : ago(thread.updatedAt, s, intlTag)}
                         </span>
                         <Icon name="ChevronRight" className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
                       </button>
@@ -239,6 +239,7 @@ function NewChat({
   onStarted: (threadId: string) => void;
 }) {
   const rpc = useRpc<typeof rpcContract>();
+  const s = useStrings();
   const [draft, setDraft] = useState("");
   const [pickedProjectId, setPickedProjectId] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -257,6 +258,8 @@ function NewChat({
     setError(null);
     try {
       const { threadId } = await rpc.call("spawn", { projectId, prompt: draft.trim() });
+      // BB answering without an id is not an exception, so say so here.
+      if (threadId === null) throw new Error(s.login.spawnNoId);
       onStarted(threadId);
     } catch (cause) {
       setError(describe(cause));
@@ -280,15 +283,15 @@ function NewChat({
           onKeyDown={onKeyDown}
           rows={2}
           disabled={starting}
-          aria-label="새 채팅 메시지"
-          placeholder="새 채팅 시작하기 — 무엇을 도와드릴까요?"
+          aria-label={s.login.newChatMessage}
+          placeholder={s.login.newChatPlaceholder}
           className="block w-full resize-none bg-transparent px-1.5 py-1 text-sm outline-none placeholder:text-muted-foreground disabled:opacity-60"
         />
         <div className="flex items-center gap-2">
           {fixedProjectId === null ? (
             <label className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
               <Icon name="Folder" className="size-3.5 shrink-0" aria-hidden />
-              <span className="sr-only">새 채팅을 만들 프로젝트</span>
+              <span className="sr-only">{s.login.newChatProject}</span>
               <select
                 value={projectId ?? ""}
                 onChange={(event) => setPickedProjectId(event.target.value)}
@@ -315,12 +318,12 @@ function NewChat({
             className="ml-auto flex h-7 shrink-0 items-center gap-1 rounded-full bg-primary px-3 text-xs font-medium text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
           >
             <Icon name={starting ? "Loading" : "MessageSquarePlus"} className={cn("size-3.5", starting && "animate-spin")} aria-hidden />
-            {starting ? "시작하는 중…" : "새 채팅"}
+            {starting ? s.login.starting : s.shell.newChat}
           </button>
         </div>
       </div>
       {error === null ? null : (
-        <p role="alert" className="px-1.5 pt-1.5 text-xs text-destructive-text">새 채팅을 시작하지 못했습니다: {error}</p>
+        <p role="alert" className="px-1.5 pt-1.5 text-xs text-destructive-text">{s.login.spawnFailed(error)}</p>
       )}
     </div>
   );

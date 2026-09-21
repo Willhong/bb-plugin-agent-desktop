@@ -13,7 +13,14 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import { Desktop } from "@/components/desktop/desktop";
 import { Icon } from "@/components/ui/icon";
+import { browserLanguage, useStrings } from "@/hooks/useStrings";
+import { resolveLocale, strings } from "@/lib/desktop/i18n";
 import "./app.css";
+
+// Slot and command titles are registered once, before the plugin's settings
+// have loaded, so they follow the browser alone. Everything the desktop itself
+// renders reads the `language` setting and can differ from these.
+const registered = strings(resolveLocale(undefined, browserLanguage()));
 
 const PANEL_PATH = "desktop";
 const PANEL_ACTION_ID = "desktop";
@@ -35,11 +42,12 @@ function DesktopPanel({ threadId }: PluginThreadPanelProps) {
 
 function OpenDesktopButton({ threadId }: PluginThreadHeaderActionProps) {
   const navigate = useBbNavigate();
+  const s = useStrings();
   return (
     <button
       type="button"
-      aria-label="이 스레드를 데스크톱으로 보기"
-      title="데스크톱으로 보기"
+      aria-label={s.shell.openDesktopLong}
+      title={s.shell.openDesktop}
       onClick={() => navigate.toPluginPanel(PANEL_PATH, { subPath: threadId })}
       className="flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
     >
@@ -71,7 +79,7 @@ export default definePluginApp((app) => {
   });
   app.commands.register({
     id: "open-desktop-panel",
-    title: "Agent Desktop: 이 스레드를 데스크톱 패널로 열기",
+    title: registered.shell.openPanelCommand,
     isAvailable: ({ threadId }) => threadId !== null,
     run: ({ openPanel }) => {
       openPanel({ actionId: PANEL_ACTION_ID, title: "Agent Desktop" });

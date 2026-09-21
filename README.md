@@ -6,18 +6,15 @@ Shows a BB thread as a simulated OS instead of a chat log. Each kind of event
 opens the window a person would have used for it, and every window can be
 dragged, resized, minimized, maximized and used.
 
-The interface itself is in Korean; the in-app labels are given in parentheses
-below.
-
-| The agent…                                      | Window                        |
-| ----------------------------------------------- | ----------------------------- |
-| sends a message, you send a message, it thinks  | Messenger (메신저)            |
-| runs `ls`, `find`, `tree`, `grep`, `rg`, search | Explorer (탐색기)             |
-| runs any other command                          | Terminal (터미널)             |
-| reads a file, `cat`s one, edits or creates one  | Editor, with diff (편집기)    |
-| searches or fetches the web, `curl`s a URL      | Browser (브라우저)            |
-| plans, delegates to sub-agents, background jobs | Task manager (작업 관리자)    |
-| calls any other tool (MCP, skills, …)           | Toolbox (도구 상자)           |
+| The agent…                                      | Window                     |
+| ----------------------------------------------- | -------------------------- |
+| sends a message, you send a message, it thinks  | Messenger                  |
+| runs `ls`, `find`, `tree`, `grep`, `rg`, search | Explorer                   |
+| runs any other command                          | Terminal                   |
+| reads a file, `cat`s one, edits or creates one  | Editor, with diff          |
+| searches or fetches the web, `curl`s a URL      | Browser                    |
+| plans, delegates to sub-agents, background jobs | Task manager               |
+| calls any other tool (MCP, skills, …)           | Toolbox                    |
 
 The terminal logs every command, including the ones the explorer visualizes.
 
@@ -25,14 +22,14 @@ The terminal logs every command, including the ones the explorer visualizes.
 
 - **Sidebar → Agent Desktop** — the full-page desktop at
   `/plugins/agent-desktop/desktop/<threadId>`. Without a thread it shows the
-  login screen: pick a BB project on the left (or "All projects" / 모든 프로젝트),
-  then open one of its sessions or start a new chat in it. The last project is
+  login screen: pick a BB project on the left (or **All projects**), then open
+  one of its sessions or start a new chat in it. The last project is
   remembered. `/desktop/new` is the same screen with the new-chat prompt
-  focused; the menu bar's **New chat** (새 채팅) button goes there.
+  focused; the menu bar's **New chat** button goes there.
 - **Thread header → laptop button** — opens the current thread as a desktop.
 - **Thread side panel → Agent Desktop**, or the palette command
-  _Agent Desktop: 이 스레드를 데스크톱 패널로 열기_ ("open this thread as a desktop
-  panel") — the same desktop beside the chat.
+  _Agent Desktop: open this thread as a desktop panel_ — the same desktop
+  beside the chat.
 
 ## Using it
 
@@ -46,9 +43,9 @@ The terminal logs every command, including the ones the explorer visualizes.
   across clients and scales to each one's size; the full page and the narrow
   side panel keep separate layouts. Windows the agent merely opened at their
   default spot are not recorded — only your own placements are.
-- **Tile windows** (창 정렬, the grid button in the menu bar) arranges the windows
-  on screen the way a freshly loaded session is arranged, and that arrangement
-  is remembered too.
+- **Tile windows** (the grid button in the menu bar) arranges the windows on
+  screen the way a freshly loaded session is arranged, and that arrangement is
+  remembered too.
 - **Live**: while the thread runs, the window for the agent's latest action opens
   and comes forward with a ring pulse. The eye button in the menu bar turns that
   off; the dock icon still bounces.
@@ -59,9 +56,26 @@ The terminal logs every command, including the ones the explorer visualizes.
   The message shows at once and the feed refreshes immediately; when the agent
   is mid-turn BB queues it, and the bubble says so until the agent takes it.
 - **Explorer**: double-click a file, or a file in search results, to open it in
-  the editor. Back/forward and the recents list (최근) walk earlier listings.
+  the editor. Back/forward and the recents list walk earlier listings.
 - Windows: drag the title bar, resize from any edge or bottom corner,
   double-click the title bar to maximize, use the dock to restore.
+
+## Language
+
+English and Korean. **Tools → Agent Desktop → Language / 언어** picks one;
+`auto`, the default, follows the browser. The setting covers everything the
+desktop renders — window titles, the menu bar, the login screen, timestamps —
+and switching it re-reads the thread, because a few strings (an image
+placeholder, the "text elided" suffix) are written into the feed as it is
+flattened.
+
+Two titles are registered before the plugin's settings have loaded and so
+follow the browser alone, whatever the setting says: the sidebar entry and the
+command palette's _open this thread as a desktop panel_.
+
+`lib/desktop/i18n.ts` holds both tables. `EN` is the source of truth and
+`Strings` is derived from it, so a key added there does not compile until `KO`
+has it too.
 
 ## How it works
 
@@ -72,7 +86,9 @@ idle). `lib/desktop/model.ts` derives the whole desktop as a pure function of
 `(events, cursor)`, which is what makes replay free: scrubbing only moves the
 cursor. Command routing and `ls`/`grep` output parsing live there too.
 `lib/desktop/layout.ts` is the window geometry: the cascade, the tiling, and
-the fraction conversion behind the remembered layout.
+the fraction conversion behind the remembered layout. The backend keeps no
+wording of its own: an unnamed thread comes back as a null title and a file it
+cannot read as an error code, and the frontend names both in its language.
 
 Colors come from host theme tokens, so the desktop follows the active BB palette.
 

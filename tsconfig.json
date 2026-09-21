@@ -25,6 +25,7 @@
     "app.tsx",
     "components",
     "lib",
-    "hooks"
+    "hooks",
+    "tests"
   ]
 }
