@@ -8,7 +8,7 @@
   },
   "bb": {
     "name": "Agent Desktop",
-    "description": "AI 채팅 세션을 OS 데스크톱으로 시각화합니다. 대화는 메신저, ls·grep은 탐색기, 명령은 터미널, 파일은 편집기 창으로 열립니다.",
+    "description": "Shows an AI chat session as an OS desktop: the conversation is a messenger, ls/grep the explorer, commands the terminal, files the editor.",
     "branding": {
       "icon": "Laptop"
     },
@@ -49,7 +49,7 @@
     "vaul": "^1.1.2",
     "vitest": "^4.1.11"
   },
-  "description": "AI 채팅 세션을 OS 데스크톱으로 시각화하는 BB 플러그인",
+  "description": "A BB plugin that shows an AI chat session as an OS desktop",
   "keywords": [
     "bb-plugin",
     "desktop",

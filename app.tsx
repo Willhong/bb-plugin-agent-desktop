@@ -13,14 +13,14 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import { Desktop } from "@/components/desktop/desktop";
 import { Icon } from "@/components/ui/icon";
-import { browserLanguage, useStrings } from "@/hooks/useStrings";
-import { resolveLocale, strings } from "@/lib/desktop/i18n";
+import { cachedLocale, useStrings } from "@/hooks/useStrings";
+import { strings } from "@/lib/desktop/i18n";
 import "./app.css";
 
 // Slot and command titles are registered once, before the plugin's settings
-// have loaded, so they follow the browser alone. Everything the desktop itself
-// renders reads the `language` setting and can differ from these.
-const registered = strings(resolveLocale(undefined, browserLanguage()));
+// can load, so they take the locale the last mounted desktop resolved. That
+// follows the `language` setting, one load behind a change to it.
+const registered = strings(cachedLocale());
 
 const PANEL_PATH = "desktop";
 const PANEL_ACTION_ID = "desktop";

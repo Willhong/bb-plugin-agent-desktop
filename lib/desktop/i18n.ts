@@ -33,6 +33,11 @@ export function resolveLocale(
 export const INTL_TAG: Readonly<Record<Locale, string>> = { en: "en-US", ko: "ko-KR" };
 
 const EN = {
+  /** The picker on the plugin's own settings page. */
+  setting: {
+    label: "Language",
+    description: "Language of the desktop's own labels. `auto` follows the browser.",
+  },
   app: {
     messenger: "Messenger",
     explorer: "Explorer",
@@ -189,6 +194,10 @@ const EN = {
 export type Strings = typeof EN;
 
 const KO: Strings = {
+  setting: {
+    label: "언어",
+    description: "데스크톱 자체 문구의 언어. `auto` 는 브라우저를 따릅니다.",
+  },
   app: {
     messenger: "메신저",
     explorer: "탐색기",
@@ -342,6 +351,23 @@ const KO: Strings = {
 };
 
 const TABLES: Readonly<Record<Locale, Strings>> = { en: EN, ko: KO };
+
+/**
+ * The settings picker labels itself in the language it is currently set to.
+ * `auto` is the exception: it names itself in both, because a reader of either
+ * language has to be able to find the control that changes the language.
+ */
+export function settingDescriptor(setting: string | undefined): {
+  label: string;
+  description: string;
+} {
+  if (setting === "English") return EN.setting;
+  if (setting === "한국어") return KO.setting;
+  return {
+    label: `${EN.setting.label} / ${KO.setting.label}`,
+    description: `${EN.setting.description} / ${KO.setting.description}`,
+  };
+}
 
 export function strings(locale: Locale): Strings {
   return TABLES[locale];

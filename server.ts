@@ -27,6 +27,7 @@ import {
   LANGUAGE_DEFAULT,
   LANGUAGE_OPTIONS,
   LOCALES,
+  settingDescriptor,
   strings,
 } from "./lib/desktop/i18n";
 
@@ -147,12 +148,15 @@ function describe(cause: unknown): string {
 export default async function plugin(bb: BbPluginApi) {
   // Declared so BB renders the picker on the plugin's page. The frontend reads
   // the effective value itself; nothing on this side needs it.
+  //
+  // This one control names itself in both languages. BB takes a setting's
+  // label once — a second `define` fails with "already defined" — so it cannot
+  // follow the value it sets, and a picker only a Korean reader can find is no
+  // way out of an English desktop.
   bb.settings.define({
     language: {
       type: "select",
-      label: "Language / 언어",
-      description:
-        "Language of the desktop's own labels. `auto` follows the browser. / 데스크톱 자체 문구의 언어. `auto` 는 브라우저를 따릅니다.",
+      ...settingDescriptor(undefined),
       options: [...LANGUAGE_OPTIONS],
       default: LANGUAGE_DEFAULT,
     },

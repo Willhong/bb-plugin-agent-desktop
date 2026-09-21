@@ -69,9 +69,16 @@ and switching it re-reads the thread, because a few strings (an image
 placeholder, the "text elided" suffix) are written into the feed as it is
 flattened.
 
-Two titles are registered before the plugin's settings have loaded and so
-follow the browser alone, whatever the setting says: the sidebar entry and the
-command palette's _open this thread as a desktop panel_.
+Two titles — the sidebar entry and the command palette's _open this thread as
+a desktop panel_ — are registered before the plugin's settings can load, so
+they use the locale the last mounted desktop resolved and cached. They follow
+the setting one load behind a change to it.
+
+The plugin's own description, the one BB reads from `package.json` before any
+of this code runs, is in English only. The settings picker names itself in
+both languages: BB takes a setting's label once, so it cannot follow the value
+it sets, and a control only a Korean reader can find is no way out of an
+English desktop.
 
 `lib/desktop/i18n.ts` holds both tables. `EN` is the source of truth and
 `Strings` is derived from it, so a key added there does not compile until `KO`
