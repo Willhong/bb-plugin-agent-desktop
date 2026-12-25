@@ -52,8 +52,6 @@ const SPEEDS = [1, 2, 4] as const;
 /** A drag fires many commits in a row; one write after it settles is enough. */
 const LAYOUT_SAVE_DELAY_MS = 400;
 
-// ── Thread feed ─────────────────────────────────────────────────────────────
-
 interface Feed {
   events: DeskEvent[];
   thread: ThreadSummary | null;
@@ -138,8 +136,6 @@ function useThreadFeed(threadId: string | null, locale: Locale): Feed & { refres
   const refresh = useCallback(() => refreshRef.current(), []);
   return { ...feed, refresh };
 }
-
-// ── Window manager ──────────────────────────────────────────────────────────
 
 type Windows = Partial<Record<AppId, WindowState>>;
 
@@ -327,8 +323,6 @@ function useStageSize() {
   }, []);
   return { ref, size };
 }
-
-// ── Desktop ─────────────────────────────────────────────────────────────────
 
 /** Loads each path once. `load` must be stable: windows reload when the result changes. */
 function usePathCache<T>(threadId: string | null, load: (path: string) => Promise<T>) {
@@ -670,8 +664,6 @@ export function Desktop({
     </div>
   );
 }
-
-// ── Chrome ──────────────────────────────────────────────────────────────────
 
 function useClock(intlTag: string): string {
   const [now, setNow] = useState(() => new Date());

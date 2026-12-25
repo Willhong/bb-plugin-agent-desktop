@@ -25,8 +25,6 @@ import type {
   ToolEntry,
 } from "@/lib/desktop/model";
 
-// ── Shared ──────────────────────────────────────────────────────────────────
-
 function EmptyApp({ icon, children }: { icon: string; children: ReactNode }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-xs text-muted-foreground">
@@ -109,8 +107,6 @@ function ToolbarButton({
     </button>
   );
 }
-
-// ── Messenger ───────────────────────────────────────────────────────────────
 
 function clock(at: number, intlTag: string): string {
   return new Date(at).toLocaleTimeString(intlTag, { hour: "2-digit", minute: "2-digit" });
@@ -312,8 +308,6 @@ function ChatBubble({ entry }: { entry: ChatEntry }) {
   );
 }
 
-// ── Explorer ────────────────────────────────────────────────────────────────
-
 export function ExplorerApp({
   views,
   onOpenFile,
@@ -479,8 +473,6 @@ function FileEntries({
   );
 }
 
-// ── Terminal ────────────────────────────────────────────────────────────────
-
 export function TerminalApp({ entries }: { entries: readonly TerminalEntry[] }) {
   const s = useStrings();
   const last = entries[entries.length - 1];
@@ -521,8 +513,6 @@ export function TerminalApp({ entries }: { entries: readonly TerminalEntry[] }) 
     </div>
   );
 }
-
-// ── Editor ──────────────────────────────────────────────────────────────────
 
 export interface LoadedFile {
   content: string | null;
@@ -652,8 +642,6 @@ function Loading({ label }: { label: string }) {
   );
 }
 
-// ── Image viewer ───────────────────────────────────────────────────────────
-
 export interface LoadedImage {
   dataUrl: string | null;
   errorCode: "not-image" | "too-large" | null;
@@ -760,8 +748,6 @@ export function ImageViewerApp({
   );
 }
 
-// ── Browser ─────────────────────────────────────────────────────────────────
-
 export function BrowserApp({ pages }: { pages: readonly BrowserPage[] }) {
   const s = useStrings();
   const { current, index, step } = useFollowLatest(pages);
@@ -798,8 +784,6 @@ export function BrowserApp({ pages }: { pages: readonly BrowserPage[] }) {
     </div>
   );
 }
-
-// ── Task manager ────────────────────────────────────────────────────────────
 
 function StatusGlyph({ status }: { status: string }) {
   const s = useStrings();
@@ -869,8 +853,6 @@ export function TasksApp({ plan, tasks }: { plan: PlanState | null; tasks: reado
     </div>
   );
 }
-
-// ── Toolbox ─────────────────────────────────────────────────────────────────
 
 export function ToolsApp({ tools }: { tools: readonly ToolEntry[] }) {
   const s = useStrings();
