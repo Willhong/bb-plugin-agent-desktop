@@ -330,6 +330,21 @@ function useStageSize() {
 
 // ── Desktop ─────────────────────────────────────────────────────────────────
 
+/** Loads each path once. `load` must be stable: windows reload when the result changes. */
+function usePathCache<T>(threadId: string | null, load: (path: string) => Promise<T>) {
+  const cache = useRef(new Map<string, Promise<T>>());
+  // A relative path means a different file in another thread's workspace.
+  useEffect(() => cache.current.clear(), [threadId]);
+  return useCallback(
+    (path: string) => {
+      const pending = cache.current.get(path) ?? load(path);
+      cache.current.set(path, pending);
+      return pending;
+    },
+    [load],
+  );
+}
+
 export function Desktop({
   threadId,
   variant,
@@ -437,57 +452,30 @@ export function Desktop({
     if (autoOpen) raise(desktop.focus, { pulse: true });
   }, [feed.loaded, stage.size.w, layout.saved, desktop, autoOpen, raise, arrange]);
 
-  const fileCache = useRef(new Map<string, Promise<LoadedFile>>());
-  // A relative path means a different file in another thread's workspace.
-  useEffect(() => fileCache.current.clear(), [threadId]);
-  const loadFile = useCallback(
-    (path: string) => {
-      let pending = fileCache.current.get(path);
-      if (pending === undefined) {
-        pending = rpc.call("read_file", { path, threadId }).then<LoadedFile, LoadedFile>(
-          (file) => ({
-            content: file.content,
-            truncated: file.truncated,
-            errorCode: file.errorCode,
-            error: file.error,
-          }),
-          (cause: unknown) => ({
-            content: null,
-            truncated: false,
-            errorCode: null,
-            error: cause instanceof Error ? cause.message : String(cause),
-          }),
-        );
-        fileCache.current.set(path, pending);
-      }
-      return pending;
-    },
-    [rpc, threadId],
+  const loadFile = usePathCache<LoadedFile>(
+    threadId,
+    useCallback(
+      (path) =>
+        rpc.call("read_file", { path, threadId }).catch((cause: unknown) => ({
+          content: null,
+          truncated: false,
+          errorCode: null,
+          error: cause instanceof Error ? cause.message : String(cause),
+        })),
+      [rpc, threadId],
+    ),
   );
-
-  const imageCache = useRef(new Map<string, Promise<LoadedImage>>());
-  useEffect(() => imageCache.current.clear(), [threadId]);
-  const loadImage = useCallback(
-    (path: string) => {
-      let pending = imageCache.current.get(path);
-      if (pending === undefined) {
-        pending = rpc.call("read_image", { path, threadId }).then<LoadedImage, LoadedImage>(
-          (image) => ({
-            dataUrl: image.dataUrl,
-            errorCode: image.errorCode,
-            error: image.error,
-          }),
-          (cause: unknown) => ({
-            dataUrl: null,
-            errorCode: null,
-            error: cause instanceof Error ? cause.message : String(cause),
-          }),
-        );
-        imageCache.current.set(path, pending);
-      }
-      return pending;
-    },
-    [rpc, threadId],
+  const loadImage = usePathCache<LoadedImage>(
+    threadId,
+    useCallback(
+      (path) =>
+        rpc.call("read_image", { path, threadId }).catch((cause: unknown) => ({
+          dataUrl: null,
+          errorCode: null,
+          error: cause instanceof Error ? cause.message : String(cause),
+        })),
+      [rpc, threadId],
+    ),
   );
 
   const openFile = (path: string) => {
