@@ -17,7 +17,6 @@ import {
   threadSummarySchema,
   toDeskEvent,
   type DeskEvent,
-  type ProjectSummary,
   type RawEvent,
   type ThreadSummary,
 } from "./lib/desktop/feed";
@@ -190,23 +189,13 @@ export default async function plugin(bb: BbPluginApi) {
     };
   }
 
-  /** `list` calls answer with a bare array or wrap it under a named key. */
-  function rowsOf(listed: unknown, key: string): unknown[] {
-    if (Array.isArray(listed)) return listed;
-    return isObject(listed) && Array.isArray(listed[key]) ? listed[key] : [];
-  }
-
   const workspaceRoots = new Map<string, string | null>();
   async function workspaceRoot(threadId: string): Promise<string | null> {
     const known = workspaceRoots.get(threadId);
     if (known !== undefined) return known;
-    const thread = (await bb.sdk.threads.get({ threadId })) as unknown;
-    const environmentId = isObject(thread) ? str(thread.environmentId) : null;
-    const environment =
-      environmentId === null
-        ? null
-        : ((await bb.sdk.environments.get({ environmentId })) as unknown);
-    const root = isObject(environment) ? str(environment.path) : null;
+    const { environmentId } = await bb.sdk.threads.get({ threadId });
+    const root =
+      environmentId === null ? null : (await bb.sdk.environments.get({ environmentId })).path;
     workspaceRoots.set(threadId, root);
     return root;
   }
@@ -255,34 +244,29 @@ export default async function plugin(bb: BbPluginApi) {
     },
 
     projects: async () => {
-      const listed = (await bb.sdk.projects.list({})) as unknown;
-      const projects: ProjectSummary[] = [];
-      for (const row of rowsOf(listed, "projects")) {
-        const id = isObject(row) ? str(row.id) : null;
-        if (id !== null && isObject(row)) projects.push({ id, name: str(row.name) || id });
-      }
-      return { projects };
+      const listed = await bb.sdk.projects.list({});
+      return { projects: listed.map(({ id, name }) => ({ id, name: name || id })) };
     },
 
     threads: async ({ projectId }) => {
-      const listed = (await bb.sdk.threads.list({
+      const listed = await bb.sdk.threads.list({
         ...(typeof projectId === "string" ? { projectId } : {}),
         limit: 60,
-      })) as unknown;
+      });
       return {
-        threads: rowsOf(listed, "threads")
+        threads: listed
           .map(summarize)
           .filter((thread): thread is ThreadSummary => thread !== null),
       };
     },
 
     spawn: async ({ projectId, prompt }) => {
-      const thread = (await bb.sdk.threads.spawn({
+      const thread = await bb.sdk.threads.spawn({
         projectId,
         environment: { type: "project-default" },
         prompt,
-      })) as unknown;
-      return { threadId: isObject(thread) ? str(thread.id) : null };
+      });
+      return { threadId: thread.id };
     },
 
     send: async ({ threadId, text }) => {
