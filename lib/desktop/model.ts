@@ -30,7 +30,6 @@ export const APP_ICONS: Readonly<Record<AppId, string>> = {
 
 export interface ChatEntry {
   key: string;
-  seq: number;
   at: number;
   role: "user" | "system" | "assistant" | "thought";
   text: string;
@@ -54,12 +53,9 @@ export interface SearchGroup {
 
 export interface ExplorerView {
   key: string;
-  seq: number;
   mode: "list" | "search";
   /** What the agent typed: the command line or the search query. */
   title: string;
-  /** mode "search": the pattern searched for. */
-  query: string | null;
   location: string;
   entries: FileEntry[];
   groups: SearchGroup[];
@@ -71,7 +67,6 @@ export interface ExplorerView {
 
 export interface TerminalEntry {
   key: string;
-  seq: number;
   command: string;
   cwd: string;
   output: string;
@@ -82,7 +77,6 @@ export interface TerminalEntry {
 
 export interface EditorDoc {
   key: string;
-  seq: number;
   path: string;
   kind: "read" | "output" | "diff";
   changeKind: string | null;
@@ -93,7 +87,6 @@ export interface EditorDoc {
 
 export interface ImageView {
   key: string;
-  seq: number;
   path: string | null;
   prompt: string | null;
   kind: "view" | "generation";
@@ -106,7 +99,6 @@ export interface ImageView {
 
 export interface BrowserPage {
   key: string;
-  seq: number;
   kind: "search" | "page";
   address: string;
   note: string | null;
@@ -117,7 +109,6 @@ export interface BrowserPage {
 
 export interface TaskEntry {
   key: string;
-  seq: number;
   kind: "agent" | "background";
   /** Null when the item carried no name; the view supplies one. */
   title: string | null;
@@ -126,14 +117,12 @@ export interface TaskEntry {
 }
 
 export interface PlanState {
-  seq: number;
   explanation: string | null;
   steps: { step: string; status: string }[];
 }
 
 export interface ToolEntry {
   key: string;
-  seq: number;
   /** Null when the item carried no name; the view supplies one. */
   name: string | null;
   server: string | null;
@@ -176,7 +165,6 @@ export type CommandRoute =
   | {
       app: "explorer";
       mode: "list" | "search";
-      tool: string;
       args: string[];
       /** The directory a leading `cd` moved into, if any. */
       cwd: string | null;
@@ -280,10 +268,10 @@ export function routeCommand(command: string): CommandRoute {
   const positional = tokens.filter((token) => !token.startsWith("-"));
 
   if (LIST_COMMANDS.has(tool) && shapeKept) {
-    return { app: "explorer", mode: "list", tool, args: positional, cwd };
+    return { app: "explorer", mode: "list", args: positional, cwd };
   }
   if (SEARCH_COMMANDS.has(tool) && shapeKept) {
-    return { app: "explorer", mode: "search", tool, args: positional, cwd };
+    return { app: "explorer", mode: "search", args: positional, cwd };
   }
   if (VIEW_COMMANDS.has(tool) && !piped && positional.length > 0) {
     return { app: "editor", path: positional[positional.length - 1] };
@@ -475,7 +463,6 @@ export function normalizePatch(diff: string): string {
 
 interface LiveItem {
   item: DeskItem;
-  seq: number;
   at: number;
   done: boolean;
 }
@@ -561,7 +548,7 @@ export function deriveDesktop(events: readonly DeskEvent[], cursor: number): Des
       const known = items.get(event.item.id);
       const done = event.phase === "completed";
       if (known === undefined) {
-        items.set(event.item.id, { item: event.item, seq: event.seq, at: event.at, done });
+        items.set(event.item.id, { item: event.item, at: event.at, done });
         order.push({ itemId: event.item.id });
       } else {
         // A completed item is authoritative; a repeated start keeps what the
@@ -590,7 +577,6 @@ export function deriveDesktop(events: readonly DeskEvent[], cursor: number): Des
       const event = entry.user;
       state.chat.push({
         key: `u${event.seq}`,
-        seq: event.seq,
         at: event.at,
         role: event.sender === "user" ? "user" : "system",
         text: event.text ?? "",
@@ -608,7 +594,7 @@ export function deriveDesktop(events: readonly DeskEvent[], cursor: number): Des
 }
 
 function place(state: DesktopState, live: LiveItem): void {
-  const { item, seq, at, done } = live;
+  const { item, at, done } = live;
   const running = !done || item.status === "pending";
   const failed = item.status === "failed";
   const app = appForItem(item);
@@ -628,7 +614,6 @@ function place(state: DesktopState, live: LiveItem): void {
       if (item.type === "reasoning") state.counts.messenger -= 1;
       state.chat.push({
         key: item.id,
-        seq,
         at,
         role: item.type === "message" ? "assistant" : "thought",
         text,
@@ -644,7 +629,6 @@ function place(state: DesktopState, live: LiveItem): void {
       // The terminal logs every command, whichever window visualizes it.
       state.terminal.push({
         key: item.id,
-        seq,
         command,
         cwd,
         output,
@@ -663,10 +647,8 @@ function place(state: DesktopState, live: LiveItem): void {
         const entries = route.mode === "list" ? parseListing(output, location) : [];
         state.explorer.push({
           key: item.id,
-          seq,
           mode: route.mode,
           title: command,
-          query: route.mode === "search" ? (route.args[0] ?? null) : null,
           location,
           entries,
           groups: parsed.groups,
@@ -684,7 +666,6 @@ function place(state: DesktopState, live: LiveItem): void {
       } else if (route.app === "editor") {
         state.editor.push({
           key: item.id,
-          seq,
           path: route.path,
           kind: "output",
           changeKind: null,
@@ -694,7 +675,6 @@ function place(state: DesktopState, live: LiveItem): void {
       } else if (route.app === "browser") {
         state.browser.push({
           key: item.id,
-          seq,
           kind: "page",
           address: route.url,
           note: command,
@@ -708,7 +688,6 @@ function place(state: DesktopState, live: LiveItem): void {
     case "read":
       state.editor.push({
         key: item.id,
-        seq,
         path: item.path ?? item.title ?? "",
         kind: "read",
         changeKind: null,
@@ -720,7 +699,6 @@ function place(state: DesktopState, live: LiveItem): void {
       for (const [index, change] of (item.changes ?? []).entries()) {
         state.editor.push({
           key: `${item.id}:${index}`,
-          seq,
           path: change.path,
           kind: "diff",
           changeKind: change.kind,
@@ -732,7 +710,6 @@ function place(state: DesktopState, live: LiveItem): void {
     case "image":
       state.imageViewer.push({
         key: item.id,
-        seq,
         path: item.path,
         prompt: item.query,
         kind: item.query === null ? "view" : "generation",
@@ -745,10 +722,8 @@ function place(state: DesktopState, live: LiveItem): void {
     case "search":
       state.explorer.push({
         key: item.id,
-        seq,
         mode: "search",
         title: item.command ?? item.query ?? item.title ?? "",
-        query: item.query,
         location: item.path ?? ".",
         entries: [],
         groups: [],
@@ -760,7 +735,6 @@ function place(state: DesktopState, live: LiveItem): void {
     case "webSearch":
       state.browser.push({
         key: item.id,
-        seq,
         kind: "search",
         address: (item.queries ?? []).join(" · ") || (item.title ?? ""),
         note: null,
@@ -772,7 +746,6 @@ function place(state: DesktopState, live: LiveItem): void {
     case "webFetch":
       state.browser.push({
         key: item.id,
-        seq,
         kind: "page",
         address: item.url ?? "",
         note: item.query,
@@ -783,16 +756,15 @@ function place(state: DesktopState, live: LiveItem): void {
       return;
     case "plan":
       if (item.steps !== null) {
-        state.plan = { seq, explanation: item.text, steps: item.steps };
+        state.plan = { explanation: item.text, steps: item.steps };
       } else if (item.text !== null) {
-        state.plan = { seq, explanation: item.text, steps: state.plan?.steps ?? [] };
+        state.plan = { explanation: item.text, steps: state.plan?.steps ?? [] };
       }
       return;
     case "delegation":
     case "task":
       state.tasks.push({
         key: item.id,
-        seq,
         kind: item.type === "delegation" ? "agent" : "background",
         title: item.title ?? item.label,
         detail: item.text,
@@ -802,7 +774,6 @@ function place(state: DesktopState, live: LiveItem): void {
     default:
       state.tools.push({
         key: item.id,
-        seq,
         name: item.tool ?? item.title ?? item.label,
         server: item.server,
         args: item.args ?? item.path ?? item.query,

@@ -656,8 +656,6 @@ function Loading({ label }: { label: string }) {
 
 export interface LoadedImage {
   dataUrl: string | null;
-  mimeType: string | null;
-  sizeBytes: number | null;
   errorCode: "not-image" | "too-large" | null;
   error: string | null;
 }

@@ -3,7 +3,6 @@ import {
   DOCK_CLEARANCE,
   defaultRect,
   fromFractions,
-  parseSavedLayout,
   tiledRects,
   toFractions,
   type WindowRect,
@@ -67,17 +66,5 @@ describe("remembered layout", () => {
     const restored = fromFractions(saved, { w: 800, h: 500 });
     expect(restored.x).toBeLessThanOrEqual(800 - 72);
     expect(restored.y).toBeLessThanOrEqual(500 - 34);
-  });
-
-  it("drops anything that is not a finite rect for a known app", () => {
-    expect(
-      parseSavedLayout({
-        terminal: { x: 0.1, y: 0.2, w: 0.5, h: 0.5 },
-        editor: { x: "0.1", y: 0, w: 1, h: 1 },
-        browser: { x: Number.NaN, y: 0, w: 1, h: 1 },
-        calculator: { x: 0, y: 0, w: 1, h: 1 },
-      }),
-    ).toEqual({ terminal: { x: 0.1, y: 0.2, w: 0.5, h: 0.5 } });
-    expect(parseSavedLayout(null)).toEqual({});
   });
 });

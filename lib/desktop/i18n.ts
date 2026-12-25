@@ -392,22 +392,11 @@ const KO: Strings = {
 
 const TABLES: Readonly<Record<Locale, Strings>> = { en: EN, ko: KO };
 
-/**
- * The settings picker labels itself in the language it is currently set to.
- * `auto` is the exception: it names itself in both, because a reader of either
- * language has to be able to find the control that changes the language.
- */
-export function settingDescriptor(setting: string | undefined): {
-  label: string;
-  description: string;
-} {
-  if (setting === "English") return EN.setting;
-  if (setting === "한국어") return KO.setting;
-  return {
-    label: `${EN.setting.label} / ${KO.setting.label}`,
-    description: `${EN.setting.description} / ${KO.setting.description}`,
-  };
-}
+/** In both languages, so a reader of either can find the control that changes it. */
+export const SETTING_DESCRIPTOR = {
+  label: `${EN.setting.label} / ${KO.setting.label}`,
+  description: `${EN.setting.description} / ${KO.setting.description}`,
+};
 
 export function strings(locale: Locale): Strings {
   return TABLES[locale];

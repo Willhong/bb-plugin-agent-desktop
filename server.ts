@@ -27,7 +27,7 @@ import {
   LANGUAGE_DEFAULT,
   LANGUAGE_OPTIONS,
   LOCALES,
-  settingDescriptor,
+  SETTING_DESCRIPTOR,
   strings,
 } from "./lib/desktop/i18n";
 
@@ -80,7 +80,6 @@ export const rpcContract = defineRpcContract({
       })
       .strict(),
     output: z.object({
-      threadId: z.string(),
       events: z.array(deskEventSchema),
       lastSeq: z.number(),
       hasMore: z.boolean(),
@@ -132,7 +131,6 @@ export const rpcContract = defineRpcContract({
       })
       .strict(),
     output: z.object({
-      path: z.string(),
       content: z.string().nullable(),
       truncated: z.boolean(),
       /** A cause the frontend has wording for. */
@@ -150,10 +148,7 @@ export const rpcContract = defineRpcContract({
       })
       .strict(),
     output: z.object({
-      path: z.string(),
       dataUrl: z.string().nullable(),
-      mimeType: z.string().nullable(),
-      sizeBytes: z.number().nullable(),
       errorCode: z.enum(["not-image", "too-large"]).nullable(),
       error: z.string().nullable(),
     }),
@@ -175,7 +170,7 @@ export default async function plugin(bb: BbPluginApi) {
   bb.settings.define({
     language: {
       type: "select",
-      ...settingDescriptor(undefined),
+      ...SETTING_DESCRIPTOR,
       options: [...LANGUAGE_OPTIONS],
       default: LANGUAGE_DEFAULT,
     },
@@ -252,7 +247,6 @@ export default async function plugin(bb: BbPluginApi) {
         bb.log.debug(`could not read thread ${threadId}: ${describe(cause)}`);
       }
       return {
-        threadId,
         events: coalesceDeltas(events),
         lastSeq: cursor,
         hasMore,
@@ -314,57 +308,45 @@ export default async function plugin(bb: BbPluginApi) {
     // The editor window shows what the agent read; the content is
     // size-bounded. A plain `ls` names files relative to the workspace.
     read_file: async ({ path: requested, threadId }) => {
-      let path = requested;
       try {
-        path = await resolveWorkspacePath(requested, threadId);
-        const file = await bb.sdk.files.read({ path });
+        const file = await bb.sdk.files.read({ path: await resolveWorkspacePath(requested, threadId) });
         if (file.contentEncoding !== "utf8") {
-          return { path, content: null, truncated: false, errorCode: "not-text" as const, error: null };
+          return { content: null, truncated: false, errorCode: "not-text" as const, error: null };
         }
         const truncated = file.content.length > MAX_FILE_BYTES;
         return {
-          path,
           content: truncated ? file.content.slice(0, MAX_FILE_BYTES) : file.content,
           truncated,
           errorCode: null,
           error: null,
         };
       } catch (cause) {
-        return { path, content: null, truncated: false, errorCode: null, error: describe(cause) };
+        return { content: null, truncated: false, errorCode: null, error: describe(cause) };
       }
     },
 
     read_image: async ({ path: requested, threadId }) => {
-      let path = requested;
       try {
-        path = await resolveWorkspacePath(requested, threadId);
-        const file = await bb.sdk.files.read({ path });
+        const file = await bb.sdk.files.read({ path: await resolveWorkspacePath(requested, threadId) });
         const mimeType = file.mimeType ?? null;
         if (mimeType === null || !mimeType.startsWith("image/")) {
-          return { path, dataUrl: null, mimeType, sizeBytes: file.sizeBytes, errorCode: "not-image" as const, error: null };
+          return { dataUrl: null, errorCode: "not-image" as const, error: null };
         }
         if (file.sizeBytes > MAX_IMAGE_BYTES) {
-          return { path, dataUrl: null, mimeType, sizeBytes: file.sizeBytes, errorCode: "too-large" as const, error: null };
+          return { dataUrl: null, errorCode: "too-large" as const, error: null };
         }
         const base64 =
           file.contentEncoding === "base64"
             ? file.content
             : Buffer.from(file.content, "utf8").toString("base64");
         return {
-          path,
           dataUrl: `data:${mimeType};base64,${base64}`,
-          mimeType,
-          sizeBytes: file.sizeBytes,
           errorCode: null,
           error: null,
         };
       } catch (cause) {
-        return { path, dataUrl: null, mimeType: null, sizeBytes: null, errorCode: null, error: describe(cause) };
+        return { dataUrl: null, errorCode: null, error: describe(cause) };
       }
     },
-  });
-
-  bb.onDispose(() => {
-    bb.log.info("disposed");
   });
 }

@@ -34,7 +34,6 @@ import {
   clampRect,
   defaultRect,
   fromFractions,
-  parseSavedLayout,
   tiledRects,
   toFractions,
   type SavedLayout,
@@ -155,7 +154,7 @@ function useSavedLayout(variant: "page" | "panel", s: Strings) {
     let cancelled = false;
     rpc.call("layout_get", { variant }).then(
       (result) => {
-        if (!cancelled) setSaved(parseSavedLayout(result.layout));
+        if (!cancelled) setSaved(result.layout);
       },
       // Without the remembered layout the desktop still works from defaults.
       () => {
@@ -475,15 +474,11 @@ export function Desktop({
         pending = rpc.call("read_image", { path, threadId }).then<LoadedImage, LoadedImage>(
           (image) => ({
             dataUrl: image.dataUrl,
-            mimeType: image.mimeType,
-            sizeBytes: image.sizeBytes,
             errorCode: image.errorCode,
             error: image.error,
           }),
           (cause: unknown) => ({
             dataUrl: null,
-            mimeType: null,
-            sizeBytes: null,
             errorCode: null,
             error: cause instanceof Error ? cause.message : String(cause),
           }),
@@ -498,7 +493,7 @@ export function Desktop({
   const openFile = (path: string) => {
     setUserDocs((previous) => [
       ...previous.filter((doc) => doc.path !== path),
-      { key: `user:${path}:${Date.now()}`, seq: 0, path, kind: "read", changeKind: null, body: null, running: false },
+      { key: `user:${path}:${Date.now()}`, path, kind: "read", changeKind: null, body: null, running: false },
     ]);
     raise("editor");
   };

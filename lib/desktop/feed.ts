@@ -64,7 +64,6 @@ export const deskItemSchema = z.object({
     )
     .nullable(),
   query: z.string().nullable(),
-  searchMode: z.string().nullable(),
   queries: z.array(z.string()).nullable(),
   url: z.string().nullable(),
   tool: z.string().nullable(),
@@ -196,7 +195,6 @@ function toDeskItem(raw: unknown, phase: "started" | "completed", s: FeedStrings
     path: str(raw.path),
     changes: null,
     query: null,
-    searchMode: null,
     queries: null,
     url: null,
     tool: null,
@@ -238,7 +236,6 @@ function toDeskItem(raw: unknown, phase: "started" | "completed", s: FeedStrings
       break;
     case "search":
       item.query = str(raw.query);
-      item.searchMode = str(raw.mode);
       item.command = str(raw.cmd);
       break;
     case "webSearch":

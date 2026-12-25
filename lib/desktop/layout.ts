@@ -141,18 +141,3 @@ export function fromFractions(saved: WindowRect, stage: StageSize): WindowRect {
     stage,
   );
 }
-
-/** Saved layouts cross the wire and sit in storage, so nothing is assumed. */
-export function parseSavedLayout(value: unknown): SavedLayout {
-  const layout: SavedLayout = {};
-  if (typeof value !== "object" || value === null) return layout;
-  for (const app of APP_IDS) {
-    const rect = (value as Record<string, unknown>)[app];
-    if (typeof rect !== "object" || rect === null) continue;
-    const { x, y, w, h } = rect as Record<string, unknown>;
-    if ([x, y, w, h].every((part) => typeof part === "number" && Number.isFinite(part))) {
-      layout[app] = { x: x as number, y: y as number, w: w as number, h: h as number };
-    }
-  }
-  return layout;
-}
