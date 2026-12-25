@@ -17,7 +17,6 @@ import {
   threadSummarySchema,
   toDeskEvent,
   type DeskEvent,
-  type ProjectSummary,
   type RawEvent,
   type ThreadSummary,
 } from "./lib/desktop/feed";
@@ -27,7 +26,7 @@ import {
   LANGUAGE_DEFAULT,
   LANGUAGE_OPTIONS,
   LOCALES,
-  settingDescriptor,
+  SETTING_DESCRIPTOR,
   strings,
 } from "./lib/desktop/i18n";
 
@@ -80,7 +79,6 @@ export const rpcContract = defineRpcContract({
       })
       .strict(),
     output: z.object({
-      threadId: z.string(),
       events: z.array(deskEventSchema),
       lastSeq: z.number(),
       hasMore: z.boolean(),
@@ -132,7 +130,6 @@ export const rpcContract = defineRpcContract({
       })
       .strict(),
     output: z.object({
-      path: z.string(),
       content: z.string().nullable(),
       truncated: z.boolean(),
       /** A cause the frontend has wording for. */
@@ -150,10 +147,7 @@ export const rpcContract = defineRpcContract({
       })
       .strict(),
     output: z.object({
-      path: z.string(),
       dataUrl: z.string().nullable(),
-      mimeType: z.string().nullable(),
-      sizeBytes: z.number().nullable(),
       errorCode: z.enum(["not-image", "too-large"]).nullable(),
       error: z.string().nullable(),
     }),
@@ -175,7 +169,7 @@ export default async function plugin(bb: BbPluginApi) {
   bb.settings.define({
     language: {
       type: "select",
-      ...settingDescriptor(undefined),
+      ...SETTING_DESCRIPTOR,
       options: [...LANGUAGE_OPTIONS],
       default: LANGUAGE_DEFAULT,
     },
@@ -195,23 +189,13 @@ export default async function plugin(bb: BbPluginApi) {
     };
   }
 
-  /** `list` calls answer with a bare array or wrap it under a named key. */
-  function rowsOf(listed: unknown, key: string): unknown[] {
-    if (Array.isArray(listed)) return listed;
-    return isObject(listed) && Array.isArray(listed[key]) ? listed[key] : [];
-  }
-
   const workspaceRoots = new Map<string, string | null>();
   async function workspaceRoot(threadId: string): Promise<string | null> {
     const known = workspaceRoots.get(threadId);
     if (known !== undefined) return known;
-    const thread = (await bb.sdk.threads.get({ threadId })) as unknown;
-    const environmentId = isObject(thread) ? str(thread.environmentId) : null;
-    const environment =
-      environmentId === null
-        ? null
-        : ((await bb.sdk.environments.get({ environmentId })) as unknown);
-    const root = isObject(environment) ? str(environment.path) : null;
+    const { environmentId } = await bb.sdk.threads.get({ threadId });
+    const root =
+      environmentId === null ? null : (await bb.sdk.environments.get({ environmentId })).path;
     workspaceRoots.set(threadId, root);
     return root;
   }
@@ -252,7 +236,6 @@ export default async function plugin(bb: BbPluginApi) {
         bb.log.debug(`could not read thread ${threadId}: ${describe(cause)}`);
       }
       return {
-        threadId,
         events: coalesceDeltas(events),
         lastSeq: cursor,
         hasMore,
@@ -261,34 +244,29 @@ export default async function plugin(bb: BbPluginApi) {
     },
 
     projects: async () => {
-      const listed = (await bb.sdk.projects.list({})) as unknown;
-      const projects: ProjectSummary[] = [];
-      for (const row of rowsOf(listed, "projects")) {
-        const id = isObject(row) ? str(row.id) : null;
-        if (id !== null && isObject(row)) projects.push({ id, name: str(row.name) || id });
-      }
-      return { projects };
+      const listed = await bb.sdk.projects.list({});
+      return { projects: listed.map(({ id, name }) => ({ id, name: name || id })) };
     },
 
     threads: async ({ projectId }) => {
-      const listed = (await bb.sdk.threads.list({
+      const listed = await bb.sdk.threads.list({
         ...(typeof projectId === "string" ? { projectId } : {}),
         limit: 60,
-      })) as unknown;
+      });
       return {
-        threads: rowsOf(listed, "threads")
+        threads: listed
           .map(summarize)
           .filter((thread): thread is ThreadSummary => thread !== null),
       };
     },
 
     spawn: async ({ projectId, prompt }) => {
-      const thread = (await bb.sdk.threads.spawn({
+      const thread = await bb.sdk.threads.spawn({
         projectId,
         environment: { type: "project-default" },
         prompt,
-      })) as unknown;
-      return { threadId: isObject(thread) ? str(thread.id) : null };
+      });
+      return { threadId: thread.id };
     },
 
     send: async ({ threadId, text }) => {
@@ -314,57 +292,45 @@ export default async function plugin(bb: BbPluginApi) {
     // The editor window shows what the agent read; the content is
     // size-bounded. A plain `ls` names files relative to the workspace.
     read_file: async ({ path: requested, threadId }) => {
-      let path = requested;
       try {
-        path = await resolveWorkspacePath(requested, threadId);
-        const file = await bb.sdk.files.read({ path });
+        const file = await bb.sdk.files.read({ path: await resolveWorkspacePath(requested, threadId) });
         if (file.contentEncoding !== "utf8") {
-          return { path, content: null, truncated: false, errorCode: "not-text" as const, error: null };
+          return { content: null, truncated: false, errorCode: "not-text" as const, error: null };
         }
         const truncated = file.content.length > MAX_FILE_BYTES;
         return {
-          path,
           content: truncated ? file.content.slice(0, MAX_FILE_BYTES) : file.content,
           truncated,
           errorCode: null,
           error: null,
         };
       } catch (cause) {
-        return { path, content: null, truncated: false, errorCode: null, error: describe(cause) };
+        return { content: null, truncated: false, errorCode: null, error: describe(cause) };
       }
     },
 
     read_image: async ({ path: requested, threadId }) => {
-      let path = requested;
       try {
-        path = await resolveWorkspacePath(requested, threadId);
-        const file = await bb.sdk.files.read({ path });
+        const file = await bb.sdk.files.read({ path: await resolveWorkspacePath(requested, threadId) });
         const mimeType = file.mimeType ?? null;
         if (mimeType === null || !mimeType.startsWith("image/")) {
-          return { path, dataUrl: null, mimeType, sizeBytes: file.sizeBytes, errorCode: "not-image" as const, error: null };
+          return { dataUrl: null, errorCode: "not-image" as const, error: null };
         }
         if (file.sizeBytes > MAX_IMAGE_BYTES) {
-          return { path, dataUrl: null, mimeType, sizeBytes: file.sizeBytes, errorCode: "too-large" as const, error: null };
+          return { dataUrl: null, errorCode: "too-large" as const, error: null };
         }
         const base64 =
           file.contentEncoding === "base64"
             ? file.content
             : Buffer.from(file.content, "utf8").toString("base64");
         return {
-          path,
           dataUrl: `data:${mimeType};base64,${base64}`,
-          mimeType,
-          sizeBytes: file.sizeBytes,
           errorCode: null,
           error: null,
         };
       } catch (cause) {
-        return { path, dataUrl: null, mimeType: null, sizeBytes: null, errorCode: null, error: describe(cause) };
+        return { dataUrl: null, errorCode: null, error: describe(cause) };
       }
     },
-  });
-
-  bb.onDispose(() => {
-    bb.log.info("disposed");
   });
 }

@@ -34,7 +34,6 @@ import {
   clampRect,
   defaultRect,
   fromFractions,
-  parseSavedLayout,
   tiledRects,
   toFractions,
   type SavedLayout,
@@ -52,8 +51,6 @@ const REPLAY_STEP_MS = 800;
 const SPEEDS = [1, 2, 4] as const;
 /** A drag fires many commits in a row; one write after it settles is enough. */
 const LAYOUT_SAVE_DELAY_MS = 400;
-
-// ── Thread feed ─────────────────────────────────────────────────────────────
 
 interface Feed {
   events: DeskEvent[];
@@ -140,8 +137,6 @@ function useThreadFeed(threadId: string | null, locale: Locale): Feed & { refres
   return { ...feed, refresh };
 }
 
-// ── Window manager ──────────────────────────────────────────────────────────
-
 type Windows = Partial<Record<AppId, WindowState>>;
 
 /**
@@ -155,7 +150,7 @@ function useSavedLayout(variant: "page" | "panel", s: Strings) {
     let cancelled = false;
     rpc.call("layout_get", { variant }).then(
       (result) => {
-        if (!cancelled) setSaved(parseSavedLayout(result.layout));
+        if (!cancelled) setSaved(result.layout);
       },
       // Without the remembered layout the desktop still works from defaults.
       () => {
@@ -329,7 +324,20 @@ function useStageSize() {
   return { ref, size };
 }
 
-// ── Desktop ─────────────────────────────────────────────────────────────────
+/** Loads each path once. `load` must be stable: windows reload when the result changes. */
+function usePathCache<T>(threadId: string | null, load: (path: string) => Promise<T>) {
+  const cache = useRef(new Map<string, Promise<T>>());
+  // A relative path means a different file in another thread's workspace.
+  useEffect(() => cache.current.clear(), [threadId]);
+  return useCallback(
+    (path: string) => {
+      const pending = cache.current.get(path) ?? load(path);
+      cache.current.set(path, pending);
+      return pending;
+    },
+    [load],
+  );
+}
 
 export function Desktop({
   threadId,
@@ -438,67 +446,36 @@ export function Desktop({
     if (autoOpen) raise(desktop.focus, { pulse: true });
   }, [feed.loaded, stage.size.w, layout.saved, desktop, autoOpen, raise, arrange]);
 
-  const fileCache = useRef(new Map<string, Promise<LoadedFile>>());
-  // A relative path means a different file in another thread's workspace.
-  useEffect(() => fileCache.current.clear(), [threadId]);
-  const loadFile = useCallback(
-    (path: string) => {
-      let pending = fileCache.current.get(path);
-      if (pending === undefined) {
-        pending = rpc.call("read_file", { path, threadId }).then<LoadedFile, LoadedFile>(
-          (file) => ({
-            content: file.content,
-            truncated: file.truncated,
-            errorCode: file.errorCode,
-            error: file.error,
-          }),
-          (cause: unknown) => ({
-            content: null,
-            truncated: false,
-            errorCode: null,
-            error: cause instanceof Error ? cause.message : String(cause),
-          }),
-        );
-        fileCache.current.set(path, pending);
-      }
-      return pending;
-    },
-    [rpc, threadId],
+  const loadFile = usePathCache<LoadedFile>(
+    threadId,
+    useCallback(
+      (path) =>
+        rpc.call("read_file", { path, threadId }).catch((cause: unknown) => ({
+          content: null,
+          truncated: false,
+          errorCode: null,
+          error: cause instanceof Error ? cause.message : String(cause),
+        })),
+      [rpc, threadId],
+    ),
   );
-
-  const imageCache = useRef(new Map<string, Promise<LoadedImage>>());
-  useEffect(() => imageCache.current.clear(), [threadId]);
-  const loadImage = useCallback(
-    (path: string) => {
-      let pending = imageCache.current.get(path);
-      if (pending === undefined) {
-        pending = rpc.call("read_image", { path, threadId }).then<LoadedImage, LoadedImage>(
-          (image) => ({
-            dataUrl: image.dataUrl,
-            mimeType: image.mimeType,
-            sizeBytes: image.sizeBytes,
-            errorCode: image.errorCode,
-            error: image.error,
-          }),
-          (cause: unknown) => ({
-            dataUrl: null,
-            mimeType: null,
-            sizeBytes: null,
-            errorCode: null,
-            error: cause instanceof Error ? cause.message : String(cause),
-          }),
-        );
-        imageCache.current.set(path, pending);
-      }
-      return pending;
-    },
-    [rpc, threadId],
+  const loadImage = usePathCache<LoadedImage>(
+    threadId,
+    useCallback(
+      (path) =>
+        rpc.call("read_image", { path, threadId }).catch((cause: unknown) => ({
+          dataUrl: null,
+          errorCode: null,
+          error: cause instanceof Error ? cause.message : String(cause),
+        })),
+      [rpc, threadId],
+    ),
   );
 
   const openFile = (path: string) => {
     setUserDocs((previous) => [
       ...previous.filter((doc) => doc.path !== path),
-      { key: `user:${path}:${Date.now()}`, seq: 0, path, kind: "read", changeKind: null, body: null, running: false },
+      { key: `user:${path}:${Date.now()}`, path, kind: "read", changeKind: null, body: null, running: false },
     ]);
     raise("editor");
   };
@@ -687,8 +664,6 @@ export function Desktop({
     </div>
   );
 }
-
-// ── Chrome ──────────────────────────────────────────────────────────────────
 
 function useClock(intlTag: string): string {
   const [now, setNow] = useState(() => new Date());
